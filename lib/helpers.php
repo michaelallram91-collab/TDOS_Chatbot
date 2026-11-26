@@ -60,6 +60,128 @@ function getSchoolInfo(): string
 }
 
 /**
+ * Liefert die strukturierten Schul-Daten (für die exakte, KI-freie Beantwortung
+ * in api/school.php).
+ */
+function loadSchoolData(): array
+{
+    static $data = null;
+    if ($data === null) {
+        $data = require __DIR__ . '/../context/school_data.php';
+        if (!is_array($data)) {
+            $data = [];
+        }
+    }
+    return $data;
+}
+
+/**
+ * Versucht, eine Frage zur Schule EXAKT zu beantworten (ohne KI).
+ * Gibt den Antworttext zurück oder null, wenn keine passende Antwort gefunden wurde.
+ */
+function matchSchoolAnswer(string $question): ?string
+{
+    $q = mb_strtolower($question, 'UTF-8');
+    $school = loadSchoolData();
+    if (empty($school)) {
+        return null;
+    }
+
+    $answer = null;
+
+    /* ---------- Sekretariat (Personen) ---------- */
+    if (strpos($q, 'sekretariat') !== false && (strpos($q, 'wer') !== false || strpos($q, 'person') !== false)) {
+        $answer = "Im Sekretariat arbeiten {$school['sekretariat']}.";
+    } elseif (strpos($q, 'sekretariat') !== false) {
+        $answer = "Das Sekretariat ist im Erdgeschoss (EG). Dort arbeiten {$school['sekretariat']}.";
+    }
+
+    /* ---------- Direktor ---------- */
+    if ($answer === null && strpos($q, 'direktor') !== false) {
+        $answer = "Der Direktor der Schule ist {$school['direktor']}.";
+    }
+
+    /* ---------- Administrator ---------- */
+    if ($answer === null && strpos($q, 'administrator') !== false) {
+        $answer = "Der Administrator der Schule ist {$school['administrator']}.";
+    }
+
+    /* ---------- Kontakt ---------- */
+    if ($answer === null && (strpos($q, 'telefon') !== false || strpos($q, 'anruf') !== false || strpos($q, 'nummer') !== false)) {
+        $answer = "Die Telefonnummer der Schule ist {$school['kontakt']['telefon']}.";
+    }
+    if ($answer === null && (strpos($q, 'adresse') !== false || strpos($q, 'anschrift') !== false || strpos($q, 'wo ist die schule') !== false)) {
+        $answer = "Die Adresse der Schule ist: {$school['kontakt']['adresse']}.";
+    }
+    if ($answer === null && (strpos($q, 'web') !== false || strpos($q, 'homepage') !== false || strpos($q, 'internet') !== false || strpos($q, 'www') !== false)) {
+        $answer = "Die Webseite der Schule ist {$school['kontakt']['web']}.";
+    }
+
+    /* ---------- Räume / Stockwerke ---------- */
+    if ($answer === null) {
+        $raeume = $school['raeume'];
+        $flat = [];
+        foreach ($raeume as $stock => $liste) {
+            foreach ($liste as $raum) {
+                $flat[normalizeText($raum)] = $stock;
+            }
+        }
+
+        // "wo ist / wo liegt / wo finde ich X"
+        $found = null;
+        if (preg_match('/(?:wo ist|wo liegt|wo finde|wo befindet|wo ist der|wo ist das|wo ist die)\s+(.+)/u', $q, $m)) {
+            $such = normalizeText(trim($m[1]));
+            foreach ($flat as $raumNorm => $stock) {
+                if ($such !== '' && ($such === $raumNorm || strpos($raumNorm, $such) !== false)) {
+                    $found = "{$m[1]} ist im {$stock}.";
+                    break;
+                }
+            }
+        }
+
+        if ($found === null) {
+            // Frage nach einem bestimmten Stockwerk ("was ist im 2. stock?")
+            if (preg_match('/(1\. og|2\. og|eg|ug)/', $q, $m)) {
+                $stock = strtolower($m[1]);
+                $map = ['eg' => 'EG', 'ug' => 'UG', '1. og' => '1. OG', '2. og' => '2. OG'];
+                $key = $map[$stock] ?? null;
+                if ($key && isset($raeume[$key])) {
+                    $answer = "Im {$key} befinden sich: " . implode(', ', $raeume[$key]) . '.';
+                }
+            }
+        }
+
+        if ($found === null && $answer === null && (strpos($q, 'raum') !== false || strpos($q, 'räume') !== false || strpos($q, 'räum') !== false || strpos($q, 'stock') !== false || strpos($q, 'og') !== false || preg_match('/wo ist|wo liegt|wo finde/ui', $q))) {
+            $lines = [];
+            foreach ($raeume as $stock => $liste) {
+                $lines[] = "{$stock}: " . implode(', ', $liste);
+            }
+            $answer = "Hier sind die Räume der Schule:\n" . implode("\n", $lines);
+        }
+
+        if ($found !== null) {
+            $answer = $found;
+        }
+    }
+
+    /* ---------- Allgemeine Schul-Info ---------- */
+    if ($answer === null && (strpos($q, 'schule') !== false || strpos($q, 'schulgeb') !== false || strpos($q, 'gebäude') !== false)) {
+        $answer = "Das ist die {$school['name']} ({$school['standort']}).";
+    }
+
+    if ($answer === null) {
+        return null;
+    }
+
+    // DV/DVS-Hinweis anhängen.
+    if (strpos($q, 'dv') !== false || strpos($q, 'dvs') !== false) {
+        $answer .= "\nHinweis: {$school['hinweis']}";
+    }
+
+    return $answer;
+}
+
+/**
  * Prüft, ob eine Schülernachricht Infos zur Schule benötigt (einfache RAG-Schlüsselwörter).
  * Nur bei Treffer werden die Schul-Infos zusätzlich in den Kontext aufgenommen.
  */
@@ -719,9 +841,8 @@ function buildQuestsContext(): string
         }
 
         // WICHTIG: Lösungen und ALLE Hinweise werden der KI bewusst NICHT
-        // mitgeteilt. Kleine Modelle (7b) geben sonst alle Hinweise auf einmal
-        // preis. Der Server übergibt pro Anfrage höchstens EINEN Hinweis
-        // (siehe buildHintContext()).
+        // mitgeteilt. Hinweise liefert der Server deterministisch über
+        // api/hint.php – ohne Beteiligung der KI.
 
         $lines[] = '';
     }
@@ -805,79 +926,23 @@ function resetHintProgress(string $studentId, int $questId): void
 }
 
 /**
- * Baut einen Kontextblock, der der KI GENAU EINEN (den aktuell nächsten)
- * Hinweis einer Aufgabe übergibt – nie alle auf einmal.
- *
- * @param int $questId   Aufgabe, für die ein Hinweis angefragt wird (0 = keiner)
- * @param int $hintIndex 1-basierter Index des anzuzeigenden Hinweises
- */
-function buildHintContext(int $questId, int $hintIndex): string
-{
-    if ($questId <= 0 || $hintIndex <= 0) {
-        return '';
-    }
-
-    foreach (loadQuests() as $q) {
-        if ((int)($q['id'] ?? 0) !== $questId) {
-            continue;
-        }
-        $hints = $q['hints'] ?? [];
-        if (empty($hints)) {
-            return '';
-        }
-        // Auf gültigen Bereich begrenzen.
-        $idx = max(1, min($hintIndex, count($hints)));
-        $hint = (string)$hints[$idx - 1];
-        $total = count($hints);
-        $question = $q['question'] ?? $q['title'] ?? '';
-
-        return "\n\n=== HINWEIS-ANFRAGE ===\n"
-            . "Der Schüler bearbeitet gerade NUR diese Aufgabe:\n"
-            . "\"{$question}\"\n\n"
-            . "Aktueller Hinweis ({$idx} von {$total}): {$hint}\n\n"
-            . "Deine Aufgabe JETZT:\n"
-            . "- Gib dem Schüler freundlich und kurz NUR diesen einen Hinweis weiter.\n"
-            . "- Sprich ausschließlich über DIESE Aufgabe. Rede NICHT über andere Aufgaben.\n"
-            . "- Verrate die Lösung NICHT und erfinde keine weiteren Hinweise.";
-    }
-
-    return '';
-}
-
-/**
  * Liefert den vollständigen Kontext (statische Instruktionen + dynamische Quests).
  * Die Chat-Historie wird pro Anfrage übergeben.
  *
  * @param string $userMessage Optional: aktuelle Schülernachricht. Wird genutzt,
  *                            um Schul-Infos (RAG) nur bei Bedarf einzublenden.
- * @param int    $hintQuestId Optional: Aufgabe, für die gerade ein Hinweis
- *                            angefragt wird (0 = keiner).
- * @param int    $hintIndex   Optional: 1-basierter Index des aktuellen Hinweises.
  */
-function buildContext(string $userMessage = '', int $hintQuestId = 0, int $hintIndex = 0): string
+function buildContext(string $userMessage = ''): string
 {
     $static = getContextInstructions();
-
-    // Bei einer HINWEIS-Anfrage einen FOKUSSIERTEN Kontext bauen:
-    // Nur die aktuelle Aufgabe + der eine Hinweis. Die komplette Aufgabenliste
-    // wird bewusst weggelassen, weil kleine Modelle sonst über andere Aufgaben
-    // abschweifen oder die falsche Aufgabe beantworten.
-    if ($hintQuestId > 0 && $hintIndex > 0) {
-        $context = $static . buildHintContext($hintQuestId, $hintIndex);
-        return $context;
-    }
-
     $quests = buildQuestsContext();
     $dynamic = "AKTUELLE AUFGABEN (verbindlich, können sich ändern – nutze immer diese Liste):\n" . $quests;
 
-    $context = $static . "\n\n" . $dynamic;
+    // Hinweis: Schul-Infos (Räume, Kontakt, Sekretariat, ...) werden der KI
+    // bewusst NICHT übergeben. Sie werden serverseitig exakt über
+    // matchSchoolAnswer() (genutzt in api/chat.php / api/school.php) beantwortet.
 
-    // RAG: Schul-Infos nur bei Bedarf ergänzen, damit der Prompt klein bleibt.
-    if ($userMessage !== '' && needsSchoolInfo($userMessage)) {
-        $context .= "\n\nINFOS ZUR SCHULE (nur wenn du dazu gefragt wirst):\n" . getSchoolInfo();
-    }
-
-    return $context;
+    return $static . "\n\n" . $dynamic;
 }
 
 /**

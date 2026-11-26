@@ -81,7 +81,7 @@ return [
         //
         // Alternativ: Lege dein Rätsel-Bild z. B. als assets/raetsel-ort.jpg
         // im Projekt ab und trage den relativen Pfad ein.
-        'imageUrl'    => '<a href="https://ibb.co/7NWhDcJp"><img src="https://i.ibb.co/dJ2Zv90p/photo-2026-10-20-17-20-39.jpg" alt="photo-2026-10-20-17-20-39" border="0"></a>',
+        'imageUrl'    => 'https://i.ibb.co/dJ2Zv90p/photo-2026-10-20-17-20-39.jpg',
         'answers'     => ['AULA'],
         'hints'       => [
             'Frage einen Buddy.',

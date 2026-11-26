@@ -714,6 +714,58 @@ async function callChat(text, hint = false) {
   }
 }
 
+/**
+ * Fordert den nächsten Hinweis zur aktiven Aufgabe an – OHNE KI.
+ * Der Hint-Text kommt deterministisch vom Server (api/hint.php).
+ */
+async function requestHint() {
+  const activeQuest = getActiveQuest();
+  if (!activeQuest) {
+    showToast('Es gibt keine offene Aufgabe mehr. 🎉', 'success');
+    return;
+  }
+
+  sendBtn.disabled = true;
+  const typing = addTypingIndicator();
+
+  // Sichtbare User-Nachricht "💡 Hinweis" in den Verlauf aufnehmen.
+  history.push({ role: 'user', content: '💡 Hinweis' });
+  saveJSON(STORAGE_KEY_HISTORY, history);
+
+  try {
+    const resp = await fetch('api/hint.php', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quest_id: activeQuest.id, student_id: studentId }),
+    });
+    const data = await resp.json();
+
+    typing.remove();
+
+    let reply;
+    if (!resp.ok) {
+      reply = '⚠️ ' + (data.error || 'Hinweis konnte nicht geladen werden.');
+    } else if (data.exhausted) {
+      // Alle Hinweise schon vergeben.
+      reply = `${data.hint}\n\n(Das war der letzte Hinweis – frag sonst am besten einen Buddy oder eine Lehrperson.)`;
+    } else {
+      reply = `💡 ${data.hint}`;
+    }
+
+    history.push({ role: 'assistant', content: reply });
+    saveJSON(STORAGE_KEY_HISTORY, history);
+    renderAll();
+  } catch (e) {
+    console.error(e);
+    typing.remove();
+    history.push({ role: 'assistant', content: '⚠️ Der Hinweis konnte nicht geladen werden. Bitte versuche es erneut.' });
+    saveJSON(STORAGE_KEY_HISTORY, history);
+    renderAll();
+  }
+
+  sendBtn.disabled = false;
+}
+
 async function uploadAndChat(text, imageFile) {
   const fd = new FormData();
   fd.append('file', imageFile);
@@ -883,11 +935,12 @@ chatInput.addEventListener('keydown', (e) => {
 });
 
 // Eigener Hinweis-Button: fordert gezielt einen Hinweis zur aktuellen Aufgabe an.
+// Der Hinweis wird serverseitig OHNE KI geliefert (deterministisch, zuverlässig).
 const hintBtn = $('#hintBtn');
 if (hintBtn) {
   hintBtn.addEventListener('click', () => {
     if (sendBtn.disabled) return; // laufende Anfrage abwarten
-    sendMessage(true);
+    requestHint();
   });
 }
 

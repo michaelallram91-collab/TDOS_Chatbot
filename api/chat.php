@@ -19,13 +19,12 @@ if (!is_array($history)) {
 $studentId = trim((string)($data['student_id'] ?? ''));
 $studentId = preg_replace('/[^a-zA-Z0-9_-]/', '', $studentId);
 
-// Hinweis-Anfrage? (Frontend schickt quest_id + hint=true, wenn der Schüler
-// einen Hinweis anfordert. Alternativ erkennen wir typische Hinweis-Wörter.)
-$questId = isset($data['quest_id']) ? (int)$data['quest_id'] : 0;
-$wantsHint = !empty($data['hint']);
-if (!$wantsHint && $message !== '') {
+// Hinweis per Text ("Hinweis", "Tipp", ...) erkennen → auf den Button verweisen.
+// Der eigentliche Hinweis kommt deterministisch über api/hint.php (ohne KI).
+$wantsHint = false;
+if ($message !== '') {
     $m = mb_strtolower($message, 'UTF-8');
-    $hintWords = ['hinweis', 'tipp', 'hilfe', 'helfen', 'weiter', 'komm nicht weiter', 'stecke fest', 'keine ahnung'];
+    $hintWords = ['hinweis', 'tipp', 'hilfe', 'helfen', 'komm nicht weiter', 'stecke fest', 'keine ahnung'];
     foreach ($hintWords as $w) {
         if (strpos($m, $w) !== false) {
             $wantsHint = true;
@@ -34,46 +33,35 @@ if (!$wantsHint && $message !== '') {
     }
 }
 
-// Offene Aufgabe ermitteln, falls keine quest_id übergeben wurde.
-if ($wantsHint && $questId <= 0 && $studentId !== '') {
-    $done = getCompletedQuests($studentId);
-    foreach (loadQuests() as $q) {
-        if (!in_array((int)$q['id'], $done, true)) {
-            $questId = (int)$q['id'];
-            break;
-        }
-    }
+// Fragen zur Schule (Gebäude, Räume, Sekretariat, Kontakt) werden EXAKT und
+// ohne KI beantwortet – kleine Modelle geben sonst schwammige/falsche Antworten.
+if ($wantsHint) {
+    $schoolAnswer = null;
+} else {
+    $schoolAnswer = matchSchoolAnswer($message);
 }
 
-$hintIndex = 0;
-if ($wantsHint && $questId > 0 && $studentId !== '') {
-    // Nächsten Hinweis freischalten (der Server zählt mit – nicht die KI).
-    $hintIndex = bumpHintsShown($studentId, $questId);
+if ($schoolAnswer !== null) {
+    jsonResponse(['content' => $schoolAnswer]);
 }
 
-$systemContext = buildContext($message, $wantsHint ? $questId : 0, $hintIndex);
+$systemContext = buildContext($message);
 
 // Nachrichten für die API aufbauen
 $apiMessages = [];
 $apiMessages[] = ['role' => 'system', 'content' => $systemContext];
 
-// Bei einer HINWEIS-Anfrage die Chat-Historie WEGLASSEN. Sonst zieht das
-// kleine Modell alte Gespräche über andere Aufgaben mit herein und antwortet
-// zur falschen Aufgabe. Für den Hinweis genügt der fokussierte Kontext.
-if (!$wantsHint) {
-    foreach ($history as $msg) {
-        $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
-        $content = (string)($msg['content'] ?? '');
-        if ($content !== '') {
-            $apiMessages[] = ['role' => $role, 'content' => $content];
-        }
+foreach ($history as $msg) {
+    $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
+    $content = (string)($msg['content'] ?? '');
+    if ($content !== '') {
+        $apiMessages[] = ['role' => $role, 'content' => $content];
     }
 }
 
-// Bei einer Hinweis-Anfrage eine klare Anweisung als User-Nachricht senden
-// (statt des sichtbaren "💡 Hinweis"-Textes), damit das Modell den Auftrag hat.
-if ($wantsHint && $hintIndex > 0) {
-    $apiMessages[] = ['role' => 'user', 'content' => 'Bitte gib mir jetzt den aktuellen Hinweis zu dieser Aufgabe – kurz und freundlich.'];
+// Bei Hinweis-Wunsch (getippt): die KI nur den Button nennen lassen.
+if ($wantsHint) {
+    $apiMessages[] = ['role' => 'user', 'content' => 'Der Schüler möchte einen Hinweis. Verweise ihn freundlich auf den „💡 Hinweis"-Button unten im Chat und nenne selbst keinen Hinweis und keine Lösung.'];
 } else {
     $apiMessages[] = ['role' => 'user', 'content' => $message];
 }

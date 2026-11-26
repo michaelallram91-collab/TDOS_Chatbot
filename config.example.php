@@ -15,11 +15,10 @@ return [
     //
     // Sprach-KI (Server 1): base_url = Adresse deiner Ollama-Sprach-KI
     //   → z. B. 'http://192.168.0.10:11434'
-    // Empfehlung für schnellen Schulbetrieb: ein 7b-Modell ohne Thinking-Teil,
-    // z. B. 'qwen2.5:7b'.
+    // Empfehlung für den Schulbetrieb: ein 12b-Modell ohne Thinking-Teil.
     'ollama_text' => [
         'base_url' => 'http://SERVER1_IP:11434',   // ⬅️ HIER Server-1-Adresse eintragen
-        'model'    => 'qwen2.5:7b',
+        'model'    => 'qwen2.5:12b',
         'api_key'  => '',                           // meist leer bei lokalen Instanzen
         'temperature' => 0.3,                       // optional: 0.0 = deterministisch, 1.0 = kreativer
     ],
