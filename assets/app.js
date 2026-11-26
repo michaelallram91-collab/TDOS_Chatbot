@@ -426,17 +426,21 @@ function addTypingIndicator() {
 }
 
 /* ---------- Chat senden ---------- */
-async function sendMessage() {
+async function sendMessage(forceHint = false) {
   const text = chatInput.value.trim();
-  if (!text && !pendingImage) return;
+  // Bei einer reinen Hinweis-Anfrage darf der Text leer sein.
+  if (!text && !pendingImage && !forceHint) return;
 
   const hasImage = !!pendingImage;
   const imageFile = hasImage ? pendingImage.file : null;
   const imageDataUrl = hasImage ? pendingImage.url : null;
 
+  // Bei Hinweis-Klick: sichtbare Nachricht "💡 Hinweis" erzeugen.
+  const messageText = forceHint ? (text || '💡 Hinweis') : text;
+
   const userMsg = {
     role: 'user',
-    content: text,
+    content: messageText,
   };
   if (hasImage) {
     userMsg.images = [imageDataUrl]; // Platzhalter, wird nach Upload ersetzt
@@ -545,7 +549,7 @@ async function sendMessage() {
 
     // Sonst: normale Nachricht, aber das Quest wird NICHT abgehakt, solange
     // der TAN fehlt.
-    const aiReply = await callChat(text);
+    const aiReply = await callChat(text, forceHint);
     typing.remove();
     history.push({
       role: 'assistant',
@@ -611,7 +615,7 @@ async function sendMessage() {
       return;
     }
   } else {
-    aiReply = await callChat(text);
+    aiReply = await callChat(text, forceHint);
   }
 
   typing.remove();
@@ -636,12 +640,25 @@ async function sendMessage() {
   sendBtn.disabled = false;
 }
 
-async function callChat(text) {
+async function callChat(text, hint = false) {
   try {
+    // Offene (noch nicht erledigte) Aufgabe ermitteln – für die Hinweis-Steuerung.
+    const openQuest = QUESTS.find((q) => !isQuestDone(q.id));
+    const payload = {
+      message: text,
+      history: history.slice(0, -1),
+      student_id: studentId,
+    };
+    if (openQuest) {
+      payload.quest_id = openQuest.id;
+    }
+    if (hint) {
+      payload.hint = true;
+    }
     const resp = await fetch('api/chat.php', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: text, history: history.slice(0, -1) }),
+      body: JSON.stringify(payload),
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'Fehler');
@@ -810,6 +827,15 @@ chatInput.addEventListener('keydown', (e) => {
     chatForm.dispatchEvent(new Event('submit'));
   }
 });
+
+// Eigener Hinweis-Button: fordert gezielt einen Hinweis zur aktuellen Aufgabe an.
+const hintBtn = $('#hintBtn');
+if (hintBtn) {
+  hintBtn.addEventListener('click', () => {
+    if (sendBtn.disabled) return; // laufende Anfrage abwarten
+    sendMessage(true);
+  });
+}
 
 fileInput.addEventListener('change', () => {
   if (fileInput.files && fileInput.files[0]) {

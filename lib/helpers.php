@@ -652,6 +652,16 @@ function resetStudentData(string $studentId): void
         }
     }
 
+    // 4b) _hints.json – Hinweis-Fortschritt des Schülers entfernen
+    $hintsPath = hintProgressPath();
+    if (is_file($hintsPath)) {
+        $hints = json_decode(file_get_contents($hintsPath), true) ?: [];
+        if (is_array($hints) && isset($hints[$studentId])) {
+            unset($hints[$studentId]);
+            file_put_contents($hintsPath, json_encode($hints, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), LOCK_EX);
+        }
+    }
+
     // 5) Bilder-Ordner löschen (anhand der User-ID benannt).
     $config = loadConfig();
     $baseDir = rtrim($config['upload_dir'], '/\\');
@@ -708,14 +718,10 @@ function buildQuestsContext(): string
             $lines[] = "  (Hinweis: Zu dieser Aufgabe gehört ein Rätsel-Bild mit dieser URL: {$q['imageUrl']} – beschreibe es bei Bedarf, ohne die Lösung zu verraten)";
         }
 
-        // WICHTIG: Lösungen werden der KI bewusst NICHT mitgeteilt.
-        // Die Prüfung erfolgt ausschließlich serverseitig (api/verify.php).
-        // So kann die KI keine Lösung ausplaudern oder falsch "bestätigen".
-
-        $hints = $q['hints'] ?? [];
-        foreach ($hints as $i => $hint) {
-            $lines[] = "  Hinweis " . ($i + 1) . ": {$hint}";
-        }
+        // WICHTIG: Lösungen und ALLE Hinweise werden der KI bewusst NICHT
+        // mitgeteilt. Kleine Modelle (7b) geben sonst alle Hinweise auf einmal
+        // preis. Der Server übergibt pro Anfrage höchstens EINEN Hinweis
+        // (siehe buildHintContext()).
 
         $lines[] = '';
     }
@@ -724,19 +730,136 @@ function buildQuestsContext(): string
 }
 
 /**
+ * Datei, in der der Hinweis-Fortschritt je Schüler + Aufgabe gespeichert wird.
+ */
+function hintProgressPath(): string
+{
+    return __DIR__ . '/../uploads/_hints.json';
+}
+
+/**
+ * Liefert, wie viele Hinweise ein Schüler für eine Aufgabe bereits erhalten hat.
+ */
+function getHintsShown(string $studentId, int $questId): int
+{
+    $path = hintProgressPath();
+    if ($studentId === '' || !is_file($path)) {
+        return 0;
+    }
+    $data = json_decode(file_get_contents($path), true);
+    if (!is_array($data)) {
+        return 0;
+    }
+    return (int)($data[$studentId][$questId] ?? 0);
+}
+
+/**
+ * Erhöht den Hinweis-Zähler eines Schülers für eine Aufgabe (max. Anzahl Hinweise).
+ * Gibt die Anzahl der bereits gezeigten Hinweise NACH der Erhöhung zurück.
+ */
+function bumpHintsShown(string $studentId, int $questId): int
+{
+    $path = hintProgressPath();
+    $data = [];
+    if (is_file($path)) {
+        $data = json_decode(file_get_contents($path), true);
+        if (!is_array($data)) {
+            $data = [];
+        }
+    }
+
+    // Maximale Hinweisanzahl dieser Aufgabe ermitteln.
+    $maxHints = 0;
+    foreach (loadQuests() as $q) {
+        if ((int)($q['id'] ?? 0) === $questId) {
+            $maxHints = count($q['hints'] ?? []);
+            break;
+        }
+    }
+
+    $current = (int)($data[$studentId][$questId] ?? 0);
+    if ($current < $maxHints) {
+        $current++;
+    }
+    $data[$studentId][$questId] = $current;
+
+    file_put_contents($path, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), LOCK_EX);
+    return $current;
+}
+
+/**
+ * Setzt den Hinweis-Zähler einer Aufgabe zurück (z. B. nach dem Lösen).
+ */
+function resetHintProgress(string $studentId, int $questId): void
+{
+    $path = hintProgressPath();
+    if (!is_file($path)) {
+        return;
+    }
+    $data = json_decode(file_get_contents($path), true);
+    if (!is_array($data) || !isset($data[$studentId][$questId])) {
+        return;
+    }
+    unset($data[$studentId][$questId]);
+    file_put_contents($path, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), LOCK_EX);
+}
+
+/**
+ * Baut einen Kontextblock, der der KI GENAU EINEN (den aktuell nächsten)
+ * Hinweis einer Aufgabe übergibt – nie alle auf einmal.
+ *
+ * @param int $questId   Aufgabe, für die ein Hinweis angefragt wird (0 = keiner)
+ * @param int $hintIndex 1-basierter Index des anzuzeigenden Hinweises
+ */
+function buildHintContext(int $questId, int $hintIndex): string
+{
+    if ($questId <= 0 || $hintIndex <= 0) {
+        return '';
+    }
+
+    foreach (loadQuests() as $q) {
+        if ((int)($q['id'] ?? 0) !== $questId) {
+            continue;
+        }
+        $hints = $q['hints'] ?? [];
+        if (empty($hints)) {
+            return '';
+        }
+        // Auf gültigen Bereich begrenzen.
+        $idx = max(1, min($hintIndex, count($hints)));
+        $hint = (string)$hints[$idx - 1];
+        $total = count($hints);
+
+        return "\n\nAKTUELLER HINWEIS (Aufgabe {$questId}, Hinweis {$idx} von {$total}):\n"
+            . "- Gib dem Schüler NUR diesen einen Hinweis weiter, in eigenen, freundlichen Worten.\n"
+            . "- Nenne KEINE weiteren, späteren Hinweise – die kennst du nicht.\n"
+            . "- Hinweis: {$hint}";
+    }
+
+    return '';
+}
+
+/**
  * Liefert den vollständigen Kontext (statische Instruktionen + dynamische Quests).
  * Die Chat-Historie wird pro Anfrage übergeben.
  *
  * @param string $userMessage Optional: aktuelle Schülernachricht. Wird genutzt,
  *                            um Schul-Infos (RAG) nur bei Bedarf einzublenden.
+ * @param int    $hintQuestId Optional: Aufgabe, für die gerade ein Hinweis
+ *                            angefragt wird (0 = keiner).
+ * @param int    $hintIndex   Optional: 1-basierter Index des aktuellen Hinweises.
  */
-function buildContext(string $userMessage = ''): string
+function buildContext(string $userMessage = '', int $hintQuestId = 0, int $hintIndex = 0): string
 {
     $static = getContextInstructions();
     $quests = buildQuestsContext();
     $dynamic = "AKTUELLE AUFGABEN (verbindlich, können sich ändern – nutze immer diese Liste):\n" . $quests;
 
     $context = $static . "\n\n" . $dynamic;
+
+    // Höchstens EIN aktueller Hinweis (nie alle). So kann das 7b-Modell
+    // keine späteren Hinweise verraten, weil es sie nicht kennt.
+    $context .= buildHintContext($hintQuestId, $hintIndex);
 
     // RAG: Schul-Infos nur bei Bedarf ergänzen, damit der Prompt klein bleibt.
     if ($userMessage !== '' && needsSchoolInfo($userMessage)) {

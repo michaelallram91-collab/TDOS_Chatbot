@@ -55,6 +55,8 @@ if (isset($data['tan']) && isset($data['questId'])) {
     $newlyDone = false;
     if ($studentId !== '') {
         $newlyDone = recordQuestCompletion($studentId, $questId);
+        // Hinweis-Zähler dieser Aufgabe zurücksetzen (nächste Aufgabe startet bei Hinweis 1).
+        resetHintProgress($studentId, $questId);
     }
     jsonResponse([
         'tanOk'      => true,
