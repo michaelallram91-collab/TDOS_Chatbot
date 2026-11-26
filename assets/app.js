@@ -12,12 +12,14 @@ const STORAGE_KEY_HISTORY = 'tdos_chat_history';
 const STORAGE_KEY_QUESTS = 'tdos_completed_quests';
 const STORAGE_KEY_NAME = 'tdos_student_name';
 const STORAGE_KEY_STUDENT_ID = 'tdos_student_id';
+const STORAGE_KEY_ACTIVE_QUEST = 'tdos_active_quest';
 
 let history = loadJSON(STORAGE_KEY_HISTORY, []);
 let completedQuests = loadJSON(STORAGE_KEY_QUESTS, []);
 let pendingImage = null; // { file, dataUrl }
 let studentId = loadStudentId();
 let pendingTan = null; // { questId, title, row } – wartet auf TAN-Eingabe
+let activeQuestId = loadJSON(STORAGE_KEY_ACTIVE_QUEST, null); // gerade bearbeitete Aufgabe
 
 /* ---------- DOM ---------- */
 const $ = (sel) => document.querySelector(sel);
@@ -81,10 +83,40 @@ function isQuestDone(id) {
   return completedQuests.includes(id);
 }
 
+/**
+ * Liefert die aktuell "aktive" (vom Schüler gewählte) Aufgabe.
+ * Ist keine gesetzt oder ist sie bereits erledigt, wird die nächste offene
+ * Aufgabe gewählt (Fallback). Gibt null zurück, wenn alles erledigt ist.
+ */
+function getActiveQuest() {
+  // Gewählte Aufgabe gültig und noch offen?
+  if (activeQuestId != null && !isQuestDone(activeQuestId)) {
+    const chosen = QUESTS.find((q) => q.id === activeQuestId);
+    if (chosen) return chosen;
+  }
+  // Sonst: nächste offene Aufgabe.
+  return QUESTS.find((q) => !isQuestDone(q.id)) || null;
+}
+
+/**
+ * Setzt die aktive Aufgabe (z. B. per Klick im Quest-Popup).
+ */
+function setActiveQuest(id) {
+  activeQuestId = id;
+  saveJSON(STORAGE_KEY_ACTIVE_QUEST, activeQuestId);
+  renderQuests();
+}
+
 function markQuestDone(id) {
   if (!isQuestDone(id)) {
     completedQuests.push(id);
     saveJSON(STORAGE_KEY_QUESTS, completedQuests);
+    // Wenn gerade die aktive Aufgabe erledigt wurde, aktive Auswahl zurücksetzen,
+    // damit automatisch die nächste offene Aufgabe aktiv wird.
+    if (activeQuestId === id) {
+      activeQuestId = null;
+      saveJSON(STORAGE_KEY_ACTIVE_QUEST, activeQuestId);
+    }
     renderQuests();
     const q = QUESTS.find((x) => x.id === id);
     showToast(`🎉 Quest ${id} erfüllt: ${q ? q.title : ''}`, 'success');
@@ -165,19 +197,23 @@ async function showAccount() {
 
 function renderQuests() {
   questList.innerHTML = '';
+  const active = getActiveQuest();
   QUESTS.forEach((q) => {
     const done = isQuestDone(q.id);
+    const isActive = active && active.id === q.id;
     const li = document.createElement('li');
-    li.className = 'quest-item' + (done ? ' done' : '');
+    li.className = 'quest-item' + (done ? ' done' : '') + (isActive ? ' active' : '');
     let imgReq = '';
     let questImg = '';
     if (q.imageUrl) {
       questImg = `<div class="quest-image"><img src="${escapeHtml(q.imageUrl)}" alt="Quest-Bild" loading="lazy"></div>`;
     }
+    // Aktive Aufgabe erhalten einen Hinweis-Badge; alle offenen sind anklickbar.
+    const activeBadge = isActive ? '<span class="quest-active-badge">▶ aktiv</span>' : '';
     li.innerHTML = `
       <span class="quest-check">${done ? '✓' : ''}</span>
       <div class="quest-info">
-        <div class="quest-title">Quest ${q.id}: ${escapeHtml(q.title)}</div>
+        <div class="quest-title">Quest ${q.id}: ${escapeHtml(q.title)} ${activeBadge}</div>
         <div class="quest-desc">${escapeHtml(q.description || '')}</div>
         ${imgReq}
       </div>
@@ -187,6 +223,15 @@ function renderQuests() {
       imgWrap.className = 'quest-image-full';
       imgWrap.innerHTML = questImg;
       li.appendChild(imgWrap);
+    }
+    // Offene Aufgaben anklickbar machen → als aktive Aufgabe setzen.
+    if (!done) {
+      li.style.cursor = 'pointer';
+      li.addEventListener('click', () => {
+        setActiveQuest(q.id);
+        questModal.hidden = true;
+        showToast(`Quest ${q.id} als aktive Aufgabe gewählt.`, 'success');
+      });
     }
     questList.appendChild(li);
   });
@@ -642,15 +687,15 @@ async function sendMessage(forceHint = false) {
 
 async function callChat(text, hint = false) {
   try {
-    // Offene (noch nicht erledigte) Aufgabe ermitteln – für die Hinweis-Steuerung.
-    const openQuest = QUESTS.find((q) => !isQuestDone(q.id));
+    // Aktive (vom Schüler gewählte bzw. nächste offene) Aufgabe ermitteln.
+    const activeQuest = getActiveQuest();
     const payload = {
       message: text,
       history: history.slice(0, -1),
       student_id: studentId,
     };
-    if (openQuest) {
-      payload.quest_id = openQuest.id;
+    if (activeQuest) {
+      payload.quest_id = activeQuest.id;
     }
     if (hint) {
       payload.hint = true;
@@ -675,10 +720,17 @@ async function uploadAndChat(text, imageFile) {
   fd.append('message', text);
   fd.append('student_id', studentId);
   fd.append('history', JSON.stringify(history.slice(0, -1)));
-  // Die aktuell offene Foto-Quest mitgeben, damit die richtige Aufgabe geprüft wird.
-  const openImgQuest = QUESTS.find((q) => q.imageBased && !isQuestDone(q.id));
-  if (openImgQuest) {
-    fd.append('quest_id', String(openImgQuest.id));
+  // Die aktuell aktive Foto-Quest mitgeben, damit die richtige Aufgabe geprüft wird.
+  // Bevorzugt die vom Schüler gewählte Aufgabe (wenn sie eine Foto-Aufgabe ist).
+  const activeQuest = getActiveQuest();
+  let imgQuest = null;
+  if (activeQuest && activeQuest.imageBased) {
+    imgQuest = activeQuest;
+  } else {
+    imgQuest = QUESTS.find((q) => q.imageBased && !isQuestDone(q.id)) || null;
+  }
+  if (imgQuest) {
+    fd.append('quest_id', String(imgQuest.id));
   }
   try {
     const resp = await fetch('api/upload.php', { method: 'POST', body: fd });
@@ -724,8 +776,10 @@ function doRestart() {
   history = [];
   completedQuests = [];
   pendingTan = null;
+  activeQuestId = null;
   saveJSON(STORAGE_KEY_HISTORY, history);
   saveJSON(STORAGE_KEY_QUESTS, completedQuests);
+  saveJSON(STORAGE_KEY_ACTIVE_QUEST, activeQuestId);
 
   // Auch den SERVERSEITIGEN Fortschritt zurücksetzen, damit nach einem Reload
   // nicht sofort wieder alle Quest als gelöst angezeigt werden. Fire-and-forget.
