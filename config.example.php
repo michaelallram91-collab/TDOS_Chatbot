@@ -15,10 +15,13 @@ return [
     //
     // Sprach-KI (Server 1): base_url = Adresse deiner Ollama-Sprach-KI
     //   → z. B. 'http://192.168.0.10:11434'
+    // Empfehlung für schnellen Schulbetrieb: ein 7b-Modell ohne Thinking-Teil,
+    // z. B. 'qwen2.5:7b'.
     'ollama_text' => [
         'base_url' => 'http://SERVER1_IP:11434',   // ⬅️ HIER Server-1-Adresse eintragen
-        'model'    => 'qwen2.5:8b',
+        'model'    => 'qwen2.5:7b',
         'api_key'  => '',                           // meist leer bei lokalen Instanzen
+        'temperature' => 0.3,                       // optional: 0.0 = deterministisch, 1.0 = kreativer
     ],
 
     // Bild-KI (Server 2): base_url = Adresse deiner Ollama-Bild-KI
@@ -27,6 +30,7 @@ return [
         'base_url' => 'http://SERVER2_IP:11434',   // ⬅️ HIER Server-2-Adresse eintragen
         'model'    => 'llava',                     // z. B. llava, llava-phi3, bakllava
         'api_key'  => '',
+        'temperature' => 0.2,                       // optional: niedriger = präzisere Bildauswertung
     ],
 
     // Mistral API Konfiguration (https://console.mistral.ai/)
@@ -68,4 +72,8 @@ return [
 
     // Erlaubte Bildtypen
     'allowed_types' => ['image/jpeg', 'image/png', 'image/gif', 'image/webp'],
+
+    // Maximale TAN-Fehlversuche pro Schüler innerhalb von 5 Minuten
+    // (Schutz gegen zufälliges Durchraten der TAN-Codes).
+    'max_tan_attempts' => 10,
 ];

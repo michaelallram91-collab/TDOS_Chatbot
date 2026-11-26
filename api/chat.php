@@ -16,7 +16,7 @@ if (!is_array($history)) {
     $history = [];
 }
 
-$systemContext = buildContext();
+$systemContext = buildContext($message);
 
 // Nachrichten für die API aufbauen
 $apiMessages = [];

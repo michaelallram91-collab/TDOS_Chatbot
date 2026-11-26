@@ -22,9 +22,9 @@
 return [
     [
         'id'          => 1,
-        'title'       => 'Finde den größten Raum',
+        'title'       => 'Finde den größten EDV-Saal',
         'description' => 'Antwort gesucht: Name des Raums',
-        'question'    => 'Aufgabe 1: Finde den größten Raum im Gebäude.',
+        'question'    => 'Aufgabe 1: Finde den größten EDV-Saal im Gebäude.',
         'answers'     => ['DVS7'],
         'hints'       => [
             'Frage den Direktor.',
@@ -35,22 +35,22 @@ return [
     ],
     [
         'id'          => 2,
-        'title'       => 'High five mit dem Direktor',
+        'title'       => 'High five mit einer Lehrperson',
         'description' => 'Lade ein Foto hoch oder nenne das Codewort',
-        'question'    => 'Aufgabe 2: Mach ein Foto, auf dem du dem Direktor ein High five gibst, und lade es hier hoch.',
+        'question'    => 'Aufgabe 2: Mach ein Foto, auf dem du einer Lehrperson ein High five gibst, und lade es hier hoch.',
         'answers'     => ['DIRECTOR'],
         'imageBased'  => true,
         // Hier legst du fest, WELCHE Fotos als erfüllt gelten.
         // Jeder Eintrag ist eine EIGENE, akzeptierte Möglichkeit (ODER-Verknüpfung).
         'imageRequirements' => [
-            'Ein High five zwischen einem Schüler und dem Direktor',
+            'Ein High five zwischen einem Schüler und einer Lehrperson',
             'Eine Handflächen-Geste (jemand zeigt gut sichtbar die flache Handfläche in die Kamera)',
             'Ein Foto, auf dem der Schüler zusammen mit einem Buddy zu sehen ist',
         ],
         'codeword'    => 'DIRECTOR',
         'hints'       => [
             'Der Direktor kennt das Codewort für diese Aufgabe.',
-            'Du darfst den Direktor auch die Handfläche zeigen (kein Körperkontakt nötig).',
+            'Du darfst der Lehrperson auch die Handfläche zeigen (kein Körperkontakt nötig).',
             'Alternativ geht auch ein Foto zusammen mit einem Buddy.',
         ],
     ],
@@ -81,7 +81,7 @@ return [
         //
         // Alternativ: Lege dein Rätsel-Bild z. B. als assets/raetsel-ort.jpg
         // im Projekt ab und trage den relativen Pfad ein.
-        'imageUrl'    => 'https://pixabay.com/get/g4254881af1e97707f14a2c8e259ee08b54086d9f4e1f38af4f2480f9164dced0501eba97d9213f8aeea4240b7e3d1c92_1920.jpg',
+        'imageUrl'    => '<a href="https://ibb.co/7NWhDcJp"><img src="https://i.ibb.co/dJ2Zv90p/photo-2026-10-20-17-20-39.jpg" alt="photo-2026-10-20-17-20-39" border="0"></a>',
         'answers'     => ['AULA'],
         'hints'       => [
             'Frage einen Buddy.',

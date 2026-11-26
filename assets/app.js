@@ -170,10 +170,6 @@ function renderQuests() {
     const li = document.createElement('li');
     li.className = 'quest-item' + (done ? ' done' : '');
     let imgReq = '';
-    if (q.imageBased && q.imageRequirements) {
-      const reqs = Array.isArray(q.imageRequirements) ? q.imageRequirements : [q.imageRequirements];
-      imgReq = `<div class="quest-img-req">📷 ${reqs.map((r) => escapeHtml(r)).join('<br>')}</div>`;
-    }
     let questImg = '';
     if (q.imageUrl) {
       questImg = `<div class="quest-image"><img src="${escapeHtml(q.imageUrl)}" alt="Quest-Bild" loading="lazy"></div>`;
@@ -512,10 +508,17 @@ async function sendMessage() {
         saveJSON(STORAGE_KEY_HISTORY, history);
       } else {
         // TAN ungültig – pendingTan bleibt bestehen, damit es erneut versucht werden kann
-        history.push({
-          role: 'assistant',
-          content: `Das war leider der falsche TAN-Code. Frag einen Buddy oder Betreuer nach dem Code aus Zeile ${pendingTan.row} und versuche es erneut.`,
-        });
+        if (ok && ok.locked) {
+          history.push({
+            role: 'assistant',
+            content: `Du hast zu oft einen falschen Code eingegeben. Bitte wende dich an einen Betreuer oder die Lehrperson, um fortzufahren. 🙏`,
+          });
+        } else {
+          history.push({
+            role: 'assistant',
+            content: `Das war leider der falsche TAN-Code. Frag einen Buddy oder Betreuer nach dem Code aus Zeile ${pendingTan.row} und versuche es erneut.`,
+          });
+        }
       }
       saveJSON(STORAGE_KEY_HISTORY, history);
       renderAll();
@@ -835,10 +838,20 @@ accountModal.addEventListener('click', (e) => {
   if (e.target === accountModal) accountModal.hidden = true;
 });
 
+// Datenschutz-Popup (statischer Link im Footer)
+const privacyModal = $('#privacyModal');
+$('#btnPrivacy').addEventListener('click', () => { privacyModal.hidden = false; });
+$('#btnClosePrivacyModal').addEventListener('click', () => { privacyModal.hidden = true; });
+$('#btnClosePrivacyModal2').addEventListener('click', () => { privacyModal.hidden = true; });
+privacyModal.addEventListener('click', (e) => {
+  if (e.target === privacyModal) privacyModal.hidden = true;
+});
+
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     questModal.hidden = true;
     accountModal.hidden = true;
+    privacyModal.hidden = true;
   }
 });
 

@@ -34,22 +34,35 @@ if (isset($data['tan']) && isset($data['questId'])) {
     $tans = loadTans();
     $expected = isset($tans[$row]) ? normalizeText((string)$tans[$row]) : '';
 
-    if ($expected !== '' && $tan === $expected) {
-        // ERST NACH der richtigen Antwort UND dem richtigen TAN gilt das Quest
-        // als erfüllt. Dies wird SERVERSEITIG verbindlich protokolliert.
-        $newlyDone = false;
-        if ($studentId !== '') {
-            $newlyDone = recordQuestCompletion($studentId, $questId);
-        }
-        jsonResponse([
-            'tanOk'      => true,
-            'questId'    => $questId,
-            'newlyDone'  => $newlyDone,
-            'completed'  => $studentId !== '' ? getCompletedQuests($studentId) : [],
-            'totalQuests'=> count(loadQuests()),
-        ]);
+    // Begrenzung gegen Raten: maximal N Fehlversuche pro Zeitfenster.
+    $config = loadConfig();
+    $maxTanAttempts = (int)($config['max_tan_attempts'] ?? 10);
+    if (getTanFailures($studentId) >= $maxTanAttempts) {
+        jsonResponse(['tanOk' => false, 'locked' => true]);
     }
-    jsonResponse(['tanOk' => false]);
+
+    if ($expected === '' || $tan !== $expected) {
+        // Falscher TAN: Fehlversuch protokollieren (Begrenzung pro Schüler).
+        recordTanFailure($studentId);
+        jsonResponse(['tanOk' => false]);
+    }
+
+    // Richtig: Fehlversuche zurücksetzen.
+    resetTanFailures($studentId);
+
+    // ERST NACH der richtigen Antwort UND dem richtigen TAN gilt das Quest
+    // als erfüllt. Dies wird SERVERSEITIG verbindlich protokolliert.
+    $newlyDone = false;
+    if ($studentId !== '') {
+        $newlyDone = recordQuestCompletion($studentId, $questId);
+    }
+    jsonResponse([
+        'tanOk'      => true,
+        'questId'    => $questId,
+        'newlyDone'  => $newlyDone,
+        'completed'  => $studentId !== '' ? getCompletedQuests($studentId) : [],
+        'totalQuests'=> count(loadQuests()),
+    ]);
 }
 
 /* ---------- Schritt 1: Antwort prüfen ---------- */

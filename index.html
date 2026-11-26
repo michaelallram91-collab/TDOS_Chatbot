@@ -104,6 +104,34 @@
     </div>
   </div>
 
+  <!-- Datenschutz Popup -->
+  <div class="modal-overlay" id="privacyModal" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Datenschutz</h3>
+        <button class="modal-close" id="btnClosePrivacyModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-hint">
+          🔒 Wir setzen ausschließlich <strong>selbst gehostete KIs</strong> ein.
+          Deine Daten (Nachrichten und Fotos) werden nicht an Dritte weitergegeben
+          und <strong>nicht zum Training</strong> verwendet.
+        </p>
+        <p class="modal-hint small">
+          Alle Daten werden <strong>nach dem Event gelöscht</strong>.
+        </p>
+        <div class="modal-footer">
+          <button class="btn btn-primary" id="btnClosePrivacyModal2">Schließen</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer mit statischem Datenschutz-Link -->
+  <footer class="footer">
+    <button class="privacy-link" id="btnPrivacy">🔒 Datenschutz</button>
+  </footer>
+
   <!-- Toast -->
   <div class="toast" id="toast" hidden></div>
 

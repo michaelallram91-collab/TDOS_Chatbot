@@ -46,6 +46,43 @@ function getContextInstructions(): string
 }
 
 /**
+ * Liefert die Zusatz-Infos zur Schule (RAG-Quelle).
+ * Diese Infos werden NICHT standardmäßig mitgeliefert, sondern nur bei Bedarf
+ * (wenn der Schüler z. B. nach Räumen, Kontakt oder der Schule fragt).
+ */
+function getSchoolInfo(): string
+{
+    $path = __DIR__ . '/../context/school_info.txt';
+    if (is_file($path)) {
+        return file_get_contents($path);
+    }
+    return '';
+}
+
+/**
+ * Prüft, ob eine Schülernachricht Infos zur Schule benötigt (einfache RAG-Schlüsselwörter).
+ * Nur bei Treffer werden die Schul-Infos zusätzlich in den Kontext aufgenommen.
+ */
+function needsSchoolInfo(string $message): bool
+{
+    $m = mb_strtolower($message, 'UTF-8');
+    $keywords = [
+        'raum', 'räume', 'räum', 'stock', 'klasse', 'wo ist', 'wo finde',
+        'direktor', 'sekretariat', 'administrator', 'lehrer', 'lehrperson',
+        'kontakt', 'telefon', 'adresse', 'website', 'homepage', 'www',
+        'schule', 'schulgebäude', 'gebäude', 'dv1', 'dv2', 'dv3', 'dv4', 'dv5',
+        'dv6', 'dv7', 'dvs', 'aula', 'biologie', 'medienraum', 'garderobe',
+        'conferenz', 'konferenz', 'bibliothek', 'mensa', 'edv', 'pc-raum',
+    ];
+    foreach ($keywords as $k) {
+        if (strpos($m, $k) !== false) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
  * Lädt die dynamischen Quest-Definitionen.
  */
 function loadQuests(): array
@@ -483,6 +520,83 @@ function getCompletedQuests(string $studentId): array
 }
 
 /**
+ * TAN-Fehlversuche pro Schüler speichern (Begrenzung gegen Raten/Brute-Force).
+ */
+function tanFailuresPath(): string
+{
+    return __DIR__ . '/../uploads/_tan_failures.json';
+}
+
+/**
+ * Gibt die Anzahl der bisherigen TAN-Fehlversuche eines Schülers innerhalb des
+ * Zeitfensters zurück (und hält die Liste sauber).
+ */
+function getTanFailures(string $studentId): int
+{
+    $path = tanFailuresPath();
+    if ($studentId === '' || !is_file($path)) {
+        return 0;
+    }
+    $data = json_decode(file_get_contents($path), true);
+    if (!is_array($data)) {
+        return 0;
+    }
+
+    $window = 300; // 5 Minuten
+    $now = time();
+    $entries = $data[$studentId] ?? [];
+    if (!is_array($entries)) {
+        $entries = [];
+    }
+    // Nur Fehlversuche im Zeitfenster zählen.
+    $entries = array_values(array_filter(array_map('intval', $entries), fn($t) => $t > ($now - $window)));
+    return count($entries);
+}
+
+/**
+ * Registriert einen TAN-Fehlversuch für einen Schüler.
+ */
+function recordTanFailure(string $studentId): void
+{
+    if ($studentId === '') {
+        return;
+    }
+    $path = tanFailuresPath();
+    $data = [];
+    if (is_file($path)) {
+        $data = json_decode(file_get_contents($path), true);
+        if (!is_array($data)) {
+            $data = [];
+        }
+    }
+    if (!isset($data[$studentId])) {
+        $data[$studentId] = [];
+    }
+    $data[$studentId][] = time();
+    file_put_contents($path, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), LOCK_EX);
+}
+
+/**
+ * Setzt die TAN-Fehlversuche eines Schülers zurück (nach einem richtigen TAN).
+ */
+function resetTanFailures(string $studentId): void
+{
+    if ($studentId === '') {
+        return;
+    }
+    $path = tanFailuresPath();
+    if (!is_file($path)) {
+        return;
+    }
+    $data = json_decode(file_get_contents($path), true);
+    if (!is_array($data) || !isset($data[$studentId])) {
+        return;
+    }
+    unset($data[$studentId]);
+    file_put_contents($path, json_encode($data, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), LOCK_EX);
+}
+
+/**
  * Setzt den SERVERSEITIGEN Fortschritt eines Schülers vollständig zurück.
  * Wird beim "Neustart" aufgerufen, damit nach einem Reload nicht sofort wieder
  * die alten, bereits gelösten Quests angezeigt werden.
@@ -584,31 +698,19 @@ function buildQuestsContext(): string
         $lines[] = "Aufgabe {$id}: {$question}";
 
         if (!empty($q['imageBased'])) {
-            $reqs = $q['imageRequirements'] ?? [];
-            if (!$reqs && !empty($q['imageRequirement'])) {
-                $reqs = [$q['imageRequirement']];
-            }
-            if ($reqs) {
-                $lines[] = '  (Foto-Aufgabe – einer dieser Inhalte genügt):';
-                foreach ($reqs as $r) {
-                    $lines[] = "    - {$r}";
-                }
-            } else {
-                $lines[] = '  (Foto-Aufgabe: ein passendes Foto)';
-            }
-            if (!empty($q['codeword'])) {
-                $lines[] = "  (Codewort als Ersatz: {$q['codeword']})";
-            }
+            // Bewusst OHNE imageRequirements: Die erlaubten Bildinhalte sollen
+            // der KI (im Kontext) NICHT beschrieben werden. Die konkrete
+            // Auswertung erfolgt serverseitig in api/upload.php.
+            $lines[] = '  (Foto-Aufgabe: ein passendes Foto)';
         }
 
         if (!empty($q['imageUrl'])) {
             $lines[] = "  (Hinweis: Zu dieser Aufgabe gehört ein Rätsel-Bild mit dieser URL: {$q['imageUrl']} – beschreibe es bei Bedarf, ohne die Lösung zu verraten)";
         }
 
-        $answers = $q['answers'] ?? [];
-        if ($answers) {
-            $lines[] = '  Lösung(er): [' . implode(' | ', $answers) . ']';
-        }
+        // WICHTIG: Lösungen werden der KI bewusst NICHT mitgeteilt.
+        // Die Prüfung erfolgt ausschließlich serverseitig (api/verify.php).
+        // So kann die KI keine Lösung ausplaudern oder falsch "bestätigen".
 
         $hints = $q['hints'] ?? [];
         foreach ($hints as $i => $hint) {
@@ -624,14 +726,24 @@ function buildQuestsContext(): string
 /**
  * Liefert den vollständigen Kontext (statische Instruktionen + dynamische Quests).
  * Die Chat-Historie wird pro Anfrage übergeben.
+ *
+ * @param string $userMessage Optional: aktuelle Schülernachricht. Wird genutzt,
+ *                            um Schul-Infos (RAG) nur bei Bedarf einzublenden.
  */
-function buildContext(): string
+function buildContext(string $userMessage = ''): string
 {
     $static = getContextInstructions();
     $quests = buildQuestsContext();
     $dynamic = "AKTUELLE AUFGABEN (verbindlich, können sich ändern – nutze immer diese Liste):\n" . $quests;
 
-    return $static . "\n\n" . $dynamic;
+    $context = $static . "\n\n" . $dynamic;
+
+    // RAG: Schul-Infos nur bei Bedarf ergänzen, damit der Prompt klein bleibt.
+    if ($userMessage !== '' && needsSchoolInfo($userMessage)) {
+        $context .= "\n\nINFOS ZUR SCHULE (nur wenn du dazu gefragt wirst):\n" . getSchoolInfo();
+    }
+
+    return $context;
 }
 
 /**
