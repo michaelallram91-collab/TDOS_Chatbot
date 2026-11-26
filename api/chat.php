@@ -57,15 +57,26 @@ $systemContext = buildContext($message, $wantsHint ? $questId : 0, $hintIndex);
 $apiMessages = [];
 $apiMessages[] = ['role' => 'system', 'content' => $systemContext];
 
-foreach ($history as $msg) {
-    $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
-    $content = (string)($msg['content'] ?? '');
-    if ($content !== '') {
-        $apiMessages[] = ['role' => $role, 'content' => $content];
+// Bei einer HINWEIS-Anfrage die Chat-Historie WEGLASSEN. Sonst zieht das
+// kleine Modell alte Gespräche über andere Aufgaben mit herein und antwortet
+// zur falschen Aufgabe. Für den Hinweis genügt der fokussierte Kontext.
+if (!$wantsHint) {
+    foreach ($history as $msg) {
+        $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
+        $content = (string)($msg['content'] ?? '');
+        if ($content !== '') {
+            $apiMessages[] = ['role' => $role, 'content' => $content];
+        }
     }
 }
 
-$apiMessages[] = ['role' => 'user', 'content' => $message];
+// Bei einer Hinweis-Anfrage eine klare Anweisung als User-Nachricht senden
+// (statt des sichtbaren "💡 Hinweis"-Textes), damit das Modell den Auftrag hat.
+if ($wantsHint && $hintIndex > 0) {
+    $apiMessages[] = ['role' => 'user', 'content' => 'Bitte gib mir jetzt den aktuellen Hinweis zu dieser Aufgabe – kurz und freundlich.'];
+} else {
+    $apiMessages[] = ['role' => 'user', 'content' => $message];
+}
 
 $client = new AiClient();
 $result = $client->chat($apiMessages);

@@ -829,11 +829,16 @@ function buildHintContext(int $questId, int $hintIndex): string
         $idx = max(1, min($hintIndex, count($hints)));
         $hint = (string)$hints[$idx - 1];
         $total = count($hints);
+        $question = $q['question'] ?? $q['title'] ?? '';
 
-        return "\n\nAKTUELLER HINWEIS (Aufgabe {$questId}, Hinweis {$idx} von {$total}):\n"
-            . "- Gib dem Schüler NUR diesen einen Hinweis weiter, in eigenen, freundlichen Worten.\n"
-            . "- Nenne KEINE weiteren, späteren Hinweise – die kennst du nicht.\n"
-            . "- Hinweis: {$hint}";
+        return "\n\n=== HINWEIS-ANFRAGE ===\n"
+            . "Der Schüler bearbeitet gerade NUR diese Aufgabe:\n"
+            . "\"{$question}\"\n\n"
+            . "Aktueller Hinweis ({$idx} von {$total}): {$hint}\n\n"
+            . "Deine Aufgabe JETZT:\n"
+            . "- Gib dem Schüler freundlich und kurz NUR diesen einen Hinweis weiter.\n"
+            . "- Sprich ausschließlich über DIESE Aufgabe. Rede NICHT über andere Aufgaben.\n"
+            . "- Verrate die Lösung NICHT und erfinde keine weiteren Hinweise.";
     }
 
     return '';
@@ -852,14 +857,20 @@ function buildHintContext(int $questId, int $hintIndex): string
 function buildContext(string $userMessage = '', int $hintQuestId = 0, int $hintIndex = 0): string
 {
     $static = getContextInstructions();
+
+    // Bei einer HINWEIS-Anfrage einen FOKUSSIERTEN Kontext bauen:
+    // Nur die aktuelle Aufgabe + der eine Hinweis. Die komplette Aufgabenliste
+    // wird bewusst weggelassen, weil kleine Modelle sonst über andere Aufgaben
+    // abschweifen oder die falsche Aufgabe beantworten.
+    if ($hintQuestId > 0 && $hintIndex > 0) {
+        $context = $static . buildHintContext($hintQuestId, $hintIndex);
+        return $context;
+    }
+
     $quests = buildQuestsContext();
     $dynamic = "AKTUELLE AUFGABEN (verbindlich, können sich ändern – nutze immer diese Liste):\n" . $quests;
 
     $context = $static . "\n\n" . $dynamic;
-
-    // Höchstens EIN aktueller Hinweis (nie alle). So kann das 7b-Modell
-    // keine späteren Hinweise verraten, weil es sie nicht kennt.
-    $context .= buildHintContext($hintQuestId, $hintIndex);
 
     // RAG: Schul-Infos nur bei Bedarf ergänzen, damit der Prompt klein bleibt.
     if ($userMessage !== '' && needsSchoolInfo($userMessage)) {
