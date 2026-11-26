@@ -23,6 +23,15 @@ $studentId = preg_replace('/[^a-zA-Z0-9_-]/', '', $studentId);
 // damit sie nicht über andere Quests plaudert.
 $activeQuestId = isset($data['quest_id']) ? (int)$data['quest_id'] : 0;
 
+// Aufgabenwechsel aus der Nachricht erkennen (z. B. "Ich möchte mit Aufgabe 4
+// beginnen"). Falls der Schüler explizit eine andere Aufgabe nennt, wird diese
+// als Fokus verwendet. Bereits erledigte Aufgaben werden dabei ignoriert.
+$detectedQuestId = detectQuestSwitch($message);
+if ($detectedQuestId !== null && $studentId !== '' && in_array($detectedQuestId, getCompletedQuests($studentId), true)) {
+    $detectedQuestId = null;
+}
+$focusQuestId = ($detectedQuestId !== null) ? $detectedQuestId : $activeQuestId;
+
 // Hinweis per Text ("Hinweis", "Tipp", ...) erkennen → auf den Button verweisen.
 // Der eigentliche Hinweis kommt deterministisch über api/hint.php (ohne KI).
 $wantsHint = false;
@@ -49,7 +58,13 @@ if ($schoolAnswer !== null) {
     jsonResponse(['content' => $schoolAnswer]);
 }
 
-$systemContext = buildContext($message, $activeQuestId);
+$systemContext = buildContext($message, $focusQuestId);
+
+// Wenn der Schüler explizit zu einer anderen Aufgabe gewechselt ist, der KI
+// eine kurze Bestätigungs-Anweisung mitgeben.
+if ($detectedQuestId !== null && $detectedQuestId !== $activeQuestId) {
+    $systemContext .= "\n\nHINWEIS ZUM AUFGABENWECHSEL: Der Schüler möchte jetzt mit Aufgabe {$detectedQuestId} weitermachen. Bestätige den Wechsel kurz und freundlich und führe in diese Aufgabe ein.";
+}
 
 // Nachrichten für die API aufbauen
 $apiMessages = [];
@@ -73,8 +88,13 @@ if ($wantsHint) {
 $client = new AiClient();
 $result = $client->chat($apiMessages);
 
+logChatRequest($result, $apiMessages, $studentId, $focusQuestId, 'text');
+
 if (isset($result['error'])) {
     jsonError($result['error'], 502);
 }
 
-jsonResponse(['content' => $result['content']]);
+jsonResponse([
+    'content'  => $result['content'],
+    'quest_id' => $focusQuestId > 0 ? $focusQuestId : null,
+]);

@@ -977,6 +977,64 @@ function buildActiveQuestFocus(int $questId): string
 }
 
 /**
+ * Erkennt, ob der Schüler in seiner Nachricht explizit zu einer anderen Aufgabe
+ * wechseln möchte (z. B. "Ich möchte mit Aufgabe 4 beginnen", "frage 3",
+ * "Aufgabe 2 weitermachen"). Liefert die Quest-ID oder null.
+ */
+function detectQuestSwitch(string $message): ?int
+{
+    $q = mb_strtolower(trim($message), 'UTF-8');
+    if ($q === '') {
+        return null;
+    }
+
+    $validIds = [];
+    foreach (loadQuests() as $quest) {
+        $validIds[(int)($quest['id'] ?? 0)] = true;
+    }
+    if (empty($validIds)) {
+        return null;
+    }
+
+    $num = null;
+
+    // 0) Isolierte Nennung: "Aufgabe 4", "quest 3", "frage 4" (ganze Nachricht).
+    if (preg_match('/^\s*(?:aufgabe|quest|frage|task)\s*(?:nr\.?\s*|nummer\s*)?\s*(\d{1,2})\s*[.!?]?\s*$/u', $q, $m)) {
+        $num = (int)$m[1];
+    }
+
+    // 1) "mit/zur/bei/auf/für Aufgabe 4", "zu Aufgabe 4", "mit Quest 3" ...
+    if ($num === null && preg_match('/(?:mit|zu|zur|bei|auf|für|fuer)\s+(?:aufgabe|quest|frage|task)\s*(?:nr\.?\s*|nummer\s*)?\s*(\d{1,2})\b/u', $q, $m)) {
+        $num = (int)$m[1];
+    }
+
+    // 2) "Aufgabe 4 beginnen/weitermachen/..." (Verb nach der Nummer)
+    if ($num === null && preg_match('/(?:aufgabe|quest|frage|task)\s*(?:nr\.?\s*|nummer\s*)?\s*(\d{1,2})\s+(?:beginn|anfang|start|weiter|mach|wechsel|konzentrier)/u', $q, $m)) {
+        $num = (int)$m[1];
+    }
+
+    // 3) Wort-Zahlen: "Aufgabe vier", "mit Aufgabe vier" ...
+    if ($num === null) {
+        $wordMap = [
+            'eins' => 1, 'zwei' => 2, 'drei' => 3, 'vier' => 4,
+            'fünf' => 5, 'fuenf' => 5, 'sechs' => 6, 'sieben' => 7,
+            'acht' => 8, 'neun' => 9, 'zehn' => 10,
+        ];
+        foreach ($wordMap as $word => $n) {
+            if (preg_match('/(?:aufgabe|quest|frage|task)\s*(?:nr\.?\s*|nummer\s*)?\s*' . preg_quote($word, '/') . '\b/u', $q)) {
+                $num = $n;
+                break;
+            }
+        }
+    }
+
+    if ($num !== null && isset($validIds[$num])) {
+        return $num;
+    }
+    return null;
+}
+
+/**
  * Liefert alle erledigten Quests als [studentId => [questId, ...]].
  */
 function getAllCompleted(): array
@@ -1117,4 +1175,127 @@ function getDashboardData(): array
         'total_quests'=> $totalQuests,
         'per_quest'   => $perQuest,
     ];
+}
+
+/* ============================================================
+ * KI-Request-Logging (für das Admin-Dashboard)
+ * ============================================================ */
+
+function requestLogPath(): string
+{
+    return __DIR__ . '/../uploads/_requests.jsonl';
+}
+
+function logAiRequest(array $entry): void
+{
+    $entry['time'] = time();
+    $line = json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    file_put_contents(requestLogPath(), $line . "\n", FILE_APPEND | LOCK_EX);
+}
+
+/**
+ * Liefert die zuletzt protokollierten KI-Requests (neueste zuerst).
+ */
+function getAiRequests(int $limit = 300): array
+{
+    $path = requestLogPath();
+    if (!is_file($path)) {
+        return [];
+    }
+    $lines = file($path, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    if ($lines === false) {
+        return [];
+    }
+    $lines = array_slice($lines, -$limit);
+    $rows = [];
+    foreach ($lines as $line) {
+        $row = json_decode($line, true);
+        if (is_array($row)) {
+            $rows[] = $row;
+        }
+    }
+    return array_reverse($rows);
+}
+
+/**
+ * Grobe Token-Schätzung für Provider, die keine usage liefern.
+ * Für deutschen/englischen Mischtext: ~4 Zeichen pro Token.
+ */
+function estimateTokens(string $text): int
+{
+    $text = trim((string)$text);
+    if ($text === '') {
+        return 0;
+    }
+    return max(1, (int)ceil(mb_strlen($text, 'UTF-8') / 4));
+}
+
+/**
+ * Extrahiert den reinen Text aus den API-Messages (für Token-/Zeichen-Schätzung).
+ */
+function computePromptText(array $messages): string
+{
+    $out = '';
+    foreach ($messages as $m) {
+        $c = $m['content'] ?? '';
+        if (is_array($c)) {
+            foreach ($c as $part) {
+                if (is_string($part)) {
+                    $out .= $part . ' ';
+                } elseif (is_array($part) && isset($part['text'])) {
+                    $out .= $part['text'] . ' ';
+                }
+            }
+        } else {
+            $out .= (string)$c . ' ';
+        }
+    }
+    return $out;
+}
+
+/**
+ * Liefert die Größe des Prompts in Zeichen (nur Text, ohne Bild-Base64).
+ */
+function computePromptChars(array $messages): int
+{
+    return mb_strlen(computePromptText($messages), 'UTF-8');
+}
+
+/**
+ * Protokolliert einen KI-Request inkl. Token, Kontextgröße, Dauer und Status.
+ */
+function logChatRequest(array $result, array $apiMessages, string $studentId, int $questId, string $type = 'text'): void
+{
+    $config = loadConfig();
+    $provider = $result['provider'] ?? ($config['provider'] ?? '');
+
+    $usage = is_array($result['usage'] ?? null) ? $result['usage'] : [];
+    $promptTokens = (int)($usage['prompt_tokens'] ?? 0);
+    $completionTokens = (int)($usage['completion_tokens'] ?? 0);
+    $totalTokens = (int)($usage['total_tokens'] ?? ($promptTokens + $completionTokens));
+
+    if ($promptTokens <= 0) {
+        $promptTokens = estimateTokens(computePromptText($apiMessages));
+    }
+    if ($completionTokens <= 0) {
+        $completionTokens = estimateTokens((string)($result['content'] ?? ''));
+    }
+    if ($totalTokens <= 0) {
+        $totalTokens = $promptTokens + $completionTokens;
+    }
+
+    logAiRequest([
+        'provider'          => $provider,
+        'model'             => (string)($result['model'] ?? ''),
+        'student_id'        => $studentId,
+        'quest_id'          => $questId > 0 ? $questId : null,
+        'type'              => $type,
+        'context_chars'     => computePromptChars($apiMessages),
+        'prompt_tokens'     => $promptTokens,
+        'completion_tokens' => $completionTokens,
+        'total_tokens'      => $totalTokens,
+        'duration_ms'       => (int)($result['duration_ms'] ?? 0),
+        'ok'                => !isset($result['error']),
+        'error'             => isset($result['error']) ? (string)$result['error'] : null,
+    ]);
 }

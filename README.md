@@ -19,7 +19,8 @@ TDOS_Chatbot/
 │   ├── verify.php        # Serverseitige Antwort- und TAN-Prüfung (protokolliert Erfüllung)
 │   ├── account.php       # Liefert User-ID + PIN (erst nach Abschluss aller Quests)
 │   ├── reset.php         # Setzt serverseitigen Fortschritt eines Schülers zurück
-│   └── admin.php         # Dashboard-Daten (nur für angemeldete Admins)
+│   ├── admin.php         # Dashboard-Daten (nur für angemeldete Admins)
+│   └── requests.php      # Protokollierte KI-Requests (nur für angemeldete Admins)
 ├── lib/
 │   ├── helpers.php       # Hilfsfunktionen + Kontext-/Quest-Aufbau
 │   └── AiClient.php      # AI-Client (DeepSeek / FreeGPT / Ollama)
@@ -30,7 +31,8 @@ TDOS_Chatbot/
 │   ├── <user_id>/        # Fotos eines Schülers (Ordner ist anhand der User-ID benannt)
 │   ├── _manifest.json    # Zuordnung Schüler→Bilder
 │   ├── _completed.json   # serverseitig erledigte Quests (Quelle der Wahrheit)
-│   └── _accounts.json    # User-ID + PIN der Ausdruck-Konten
+│   ├── _accounts.json    # User-ID + PIN der Ausdruck-Konten
+│   └── _requests.jsonl   # Protokoll der KI-Requests (Token, Kontext, Dauer)
 ├── config.php            # Konfiguration (API-Keys, Provider, Admin-Zugang)
 ├── config.example.php    # Vorlage
 ├── admin.php             # 📊 Dashboard (Übersicht über den Quest-Fortschritt)
@@ -69,6 +71,7 @@ TDOS_Chatbot/
 
 - 🤖 KI-Chatbot mit statischem Kontext + dynamischen Quests + Chatverlauf als Prompt
 - 🏆 Quests als Popup (dynamisch aus `quests.php` geladen), erledigte grün mit ✓
+- 🔁 Aufgabenwechsel im Chat sichtbar (Klick im Popup oder z. B. „mit Aufgabe 4 beginnen") – die KI fokussiert sich auf die gewählte Aufgabe
 - 📝 Nachrichten-Suche
 - 📷 Text- und Bild-Upload (Bilder lokal am Server gespeichert, pro Schüler zugeordnet)
 - 🖼️ Bildanzeige über Web-URL im Chat
@@ -133,6 +136,7 @@ Alle Daten (Chat-Nachrichten und hochgeladene Fotos) **bleiben im Haus** und wer
 - **Gesamtstatistik**: Anzahl User gesamt, fertig, in Arbeit, noch nichts.
 - **Erledigung pro Quest**: Balkenanzeige, wie viele Schüler jede Aufgabe gelöst haben.
 - **Schüler-Übersicht**: Tabelle mit User-ID, Fortschritt (x/y), Status, Anzahl Fotos und Erstellzeitpunkt.
+- **KI-Requests**: Tabelle aller abgesendeten Requests mit Token-Verbrauch, Kontextgröße, Dauer/Geschwindigkeit, Provider, Modell und Status.
 - Automatische Aktualisierung alle 15 Sekunden.
 
 Login: Benutzername + Passwort, konfiguriert in `config.php` unter `admin`:

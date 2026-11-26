@@ -133,7 +133,7 @@ $imgData = [
 ];
 
 $apiMessages = [];
-$apiMessages[] = ['role' => 'system', 'content' => buildContext()];
+$apiMessages[] = ['role' => 'system', 'content' => buildContext($message, $imageQuest ? (int)$imageQuest['id'] : 0)];
 foreach ($history as $msg) {
     $role = ($msg['role'] ?? '') === 'assistant' ? 'assistant' : 'user';
     if (($msg['content'] ?? '') !== '') {
@@ -165,6 +165,7 @@ if (empty($aiPrompt) && $imageQuest) {
 $apiMessages[] = ['role' => 'user', 'content' => $aiPrompt];
 
 $res = $client->chat($apiMessages, [$imgData]);
+logChatRequest($res, $apiMessages, $studentId, $imageQuest ? (int)$imageQuest['id'] : 0, 'vision');
 if (!isset($res['error'])) {
     $aiReply = $res['content'];
 }

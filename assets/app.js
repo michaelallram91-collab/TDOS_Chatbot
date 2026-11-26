@@ -107,6 +107,33 @@ function setActiveQuest(id) {
   renderQuests();
 }
 
+/**
+ * Wählt eine Aufgabe über das Quest-Popup aus und macht den Wechsel im Chat
+ * sichtbar (freundliche Bestätigung + Fokus auf die neue Aufgabe).
+ */
+function selectQuest(q) {
+  const previous = getActiveQuest();
+  const changed = !previous || previous.id !== q.id;
+
+  setActiveQuest(q.id);
+  questModal.hidden = true;
+
+  if (!changed) {
+    showToast(`Quest ${q.id} ist bereits deine aktive Aufgabe.`, 'success');
+    return;
+  }
+
+  // Sichtbare Bestätigung im Chat, damit der Wechsel nicht unbemerkt bleibt.
+  history.push({
+    role: 'assistant',
+    content: `Dann lass uns mit **Aufgabe ${q.id}: ${q.title}** weitermachen – gute Entscheidung! 😊`,
+  });
+  saveJSON(STORAGE_KEY_HISTORY, history);
+  renderAll();
+  scrollToBottom();
+  showToast(`Quest ${q.id} als aktive Aufgabe gewählt.`, 'success');
+}
+
 function markQuestDone(id) {
   if (!isQuestDone(id)) {
     completedQuests.push(id);
@@ -228,9 +255,7 @@ function renderQuests() {
     if (!done) {
       li.style.cursor = 'pointer';
       li.addEventListener('click', () => {
-        setActiveQuest(q.id);
-        questModal.hidden = true;
-        showToast(`Quest ${q.id} als aktive Aufgabe gewählt.`, 'success');
+        selectQuest(q);
       });
     }
     questList.appendChild(li);
@@ -707,6 +732,16 @@ async function callChat(text, hint = false) {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'Fehler');
+
+    // Serverseitig erkannten Aufgabenwechsel übernehmen (z. B. "mit Aufgabe 4
+    // beginnen") → Popup und Folgenachrichten konzentrieren sich auf diese Quest.
+    if (data.quest_id != null) {
+      const q = QUESTS.find((x) => x.id === data.quest_id);
+      if (q && !isQuestDone(q.id)) {
+        setActiveQuest(q.id);
+      }
+    }
+
     return data.content;
   } catch (e) {
     console.error(e);

@@ -23,18 +23,25 @@ class AiClient
 
         switch ($provider) {
             case 'mistral':
-                return $this->chatMistral($messages, $images);
+                $result = $this->chatMistral($messages, $images);
+                break;
             case 'deepseek':
-                return $this->chatDeepSeek($messages, $images);
+                $result = $this->chatDeepSeek($messages, $images);
+                break;
             case 'freegpt':
-                return $this->chatFreeGpt($messages, $images);
+                $result = $this->chatFreeGpt($messages, $images);
+                break;
             case 'ollama':
-                return !empty($images)
+                $result = !empty($images)
                     ? $this->chatOllamaVision($messages, $images)
                     : $this->chatOllamaText($messages);
+                break;
             default:
-                return ['error' => 'Unbekannter AI-Provider: ' . $provider];
+                $result = ['error' => 'Unbekannter AI-Provider: ' . $provider];
         }
+
+        $result['provider'] = $provider;
+        return $result;
     }
 
     private function chatOllamaText(array $messages): array
@@ -188,6 +195,8 @@ class AiClient
 
     private function post(string $url, array $body, array $headers = []): array
     {
+        $start = microtime(true);
+
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
@@ -204,15 +213,18 @@ class AiClient
         $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);
 
+        $durationMs = (int)round((microtime(true) - $start) * 1000);
+        $model = $body['model'] ?? '';
+
         if ($err) {
-            return ['error' => 'Verbindungsfehler: ' . $err];
+            return ['error' => 'Verbindungsfehler: ' . $err, 'model' => $model, 'duration_ms' => $durationMs];
         }
 
         $decoded = json_decode($response, true);
 
         if ($httpCode >= 400) {
             $msg = $decoded['error']['message'] ?? $decoded['message'] ?? ('HTTP ' . $httpCode);
-            return ['error' => 'API-Fehler: ' . $msg];
+            return ['error' => 'API-Fehler: ' . $msg, 'model' => $model, 'duration_ms' => $durationMs];
         }
 
         $message = $decoded['choices'][0]['message'] ?? [];
@@ -232,12 +244,19 @@ class AiClient
         }
 
         if ($content === null) {
-            return ['error' => 'Leere Antwort vom Provider.'];
+            return ['error' => 'Leere Antwort vom Provider.', 'model' => $model, 'duration_ms' => $durationMs];
         }
 
         $content = $this->stripThinkingBlocks($content);
 
-        return ['content' => $content];
+        $usage = $decoded['usage'] ?? null;
+
+        return [
+            'content'     => $content,
+            'model'       => $decoded['model'] ?? $model,
+            'usage'       => is_array($usage) ? $usage : null,
+            'duration_ms' => $durationMs,
+        ];
     }
 
     private function stripThinkingBlocks(string $text): string

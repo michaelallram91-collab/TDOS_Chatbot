@@ -106,6 +106,14 @@ $quests = loadQuests();
   .muted { color: #94a3b8; }
   .refresh { color: #64748b; font-size: 12px; margin-top: 16px; }
   .empty { color: #94a3b8; text-align: center; padding: 40px 0; }
+
+  .req-summary { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .req-summary .chip { background: #fff; border-radius: 999px; padding: 6px 14px; font-size: 12px; color: #475569; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+  .req-summary .chip strong { color: #0f172a; }
+  table.req td.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+  .tag.text { background: #e0f2fe; color: #0369a1; }
+  .tag.vision { background: #ede9fe; color: #6d28d9; }
 </style>
 </head>
 <body>
@@ -138,7 +146,7 @@ $quests = loadQuests();
       <span class="sub">Tag der offenen Tür &middot; BHAK/BHAS Schwaz</span>
     </div>
     <div style="display:flex; align-items:center; gap:12px;">
-      <button onclick="loadData()" style="background:#0ea5e9;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-weight:600;cursor:pointer;">🔄 Aktualisieren</button>
+      <button onclick="loadData(); loadRequests();" style="background:#0ea5e9;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-weight:600;cursor:pointer;">🔄 Aktualisieren</button>
       <a class="logout" href="admin.php?logout=1">Abmelden</a>
     </div>
   </div>
@@ -156,6 +164,11 @@ $quests = loadQuests();
 
     <h2>Schüler-Übersicht</h2>
     <div id="studentTable"></div>
+
+    <h2>Abgesendete KI-Requests</h2>
+    <div class="req-summary" id="reqSummary"></div>
+    <div id="requestTable"></div>
+
     <div class="refresh" id="lastUpdated"></div>
   </div>
 <?php endif; ?>
@@ -238,6 +251,98 @@ $quests = loadQuests();
     }).join('');
   }
 
+  function fmtDuration(ms) {
+    const n = Number(ms);
+    if (ms == null || !isFinite(n)) return '–';
+    if (n < 1000) return n + ' ms';
+    return (n / 1000).toFixed(2) + ' s';
+  }
+
+  function fmtSpeed(tokens, ms) {
+    const t = Number(tokens);
+    const n = Number(ms);
+    if (!t || !isFinite(n) || n <= 0) return '–';
+    return (t / (n / 1000)).toFixed(1) + ' tok/s';
+  }
+
+  function renderRequests(rows) {
+    const box = document.getElementById('requestTable');
+    const sum = document.getElementById('reqSummary');
+
+    if (!rows || rows.length === 0) {
+      sum.innerHTML = '';
+      box.innerHTML = '<div class="empty">Noch keine KI-Requests protokolliert.</div>';
+      return;
+    }
+
+    const total = rows.length;
+    const okCount = rows.filter((r) => r.ok).length;
+    const errCount = total - okCount;
+    const totalTokens = rows.reduce((a, r) => a + (Number(r.total_tokens) || 0), 0);
+    const totalMs = rows.reduce((a, r) => a + (Number(r.duration_ms) || 0), 0);
+
+    sum.innerHTML =
+      '<span class="chip">Requests: <strong>' + total + '</strong></span>' +
+      '<span class="chip">Erfolgreich: <strong>' + okCount + '</strong></span>' +
+      '<span class="chip">Fehler: <strong>' + errCount + '</strong></span>' +
+      '<span class="chip">Tokens gesamt: <strong>' + totalTokens + '</strong></span>' +
+      '<span class="chip">Ø Dauer: <strong>' + fmtDuration(total > 0 ? Math.round(totalMs / total) : 0) + '</strong></span>';
+
+    let html = '<table class="req"><thead><tr>' +
+      '<th>Zeit</th>' +
+      '<th>Provider</th>' +
+      '<th>Modell</th>' +
+      '<th>Typ</th>' +
+      '<th>Quest</th>' +
+      '<th>Schüler</th>' +
+      '<th>Kontext</th>' +
+      '<th>Tokens (in/out)</th>' +
+      '<th>Dauer</th>' +
+      '<th>Geschwindigkeit</th>' +
+      '<th>Status</th>' +
+      '</tr></thead><tbody>';
+
+    rows.forEach((r) => {
+      const t = r.time ? new Date(r.time * 1000).toLocaleString('de-AT') : '–';
+      const quest = r.quest_id ? 'Q' + esc(r.quest_id) : '–';
+      const sid = r.student_id ? esc(String(r.student_id).slice(-8)) : '–';
+      const ctx = r.context_chars != null ? esc(String(r.context_chars)) + ' Z.' : '–';
+      const tok = (r.prompt_tokens != null ? esc(String(r.prompt_tokens)) : '–') + ' / ' + (r.completion_tokens != null ? esc(String(r.completion_tokens)) : '–');
+      const status = r.ok ? '<span class="badge done">OK</span>' : '<span class="badge none">Fehler</span>';
+      const typeTag = r.type === 'vision' ? '<span class="tag vision">Bild</span>' : '<span class="tag text">Text</span>';
+
+      html += '<tr>' +
+        '<td class="muted">' + esc(t) + '</td>' +
+        '<td>' + esc(r.provider || '–') + '</td>' +
+        '<td class="mono">' + esc(r.model || '–') + '</td>' +
+        '<td>' + typeTag + '</td>' +
+        '<td>' + quest + '</td>' +
+        '<td class="muted mono">' + sid + '</td>' +
+        '<td>' + ctx + '</td>' +
+        '<td class="mono">' + tok + '</td>' +
+        '<td>' + fmtDuration(r.duration_ms) + '</td>' +
+        '<td>' + fmtSpeed(r.completion_tokens, r.duration_ms) + '</td>' +
+        '<td>' + status + '</td>' +
+        '</tr>';
+    });
+    html += '</tbody></table>';
+    box.innerHTML = html;
+  }
+
+  async function loadRequests() {
+    try {
+      const resp = await fetch('api/requests.php?limit=300');
+      if (resp.status === 401) {
+        window.location.href = 'admin.php';
+        return;
+      }
+      const data = await resp.json();
+      renderRequests(data.requests || []);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   async function loadData() {
     try {
       const resp = await fetch('api/admin.php');
@@ -254,7 +359,9 @@ $quests = loadQuests();
   }
 
   loadData();
+  loadRequests();
   setInterval(loadData, 15000); // alle 15 Sekunden automatisch aktualisieren
+  setInterval(loadRequests, 15000);
 </script>
 <?php endif; ?>
 </body>
