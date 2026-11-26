@@ -19,6 +19,10 @@ if (!is_array($history)) {
 $studentId = trim((string)($data['student_id'] ?? ''));
 $studentId = preg_replace('/[^a-zA-Z0-9_-]/', '', $studentId);
 
+// Aktive Aufgabe (vom Frontend gewählt). Wird als Fokus an die KI übergeben,
+// damit sie nicht über andere Quests plaudert.
+$activeQuestId = isset($data['quest_id']) ? (int)$data['quest_id'] : 0;
+
 // Hinweis per Text ("Hinweis", "Tipp", ...) erkennen → auf den Button verweisen.
 // Der eigentliche Hinweis kommt deterministisch über api/hint.php (ohne KI).
 $wantsHint = false;
@@ -45,7 +49,7 @@ if ($schoolAnswer !== null) {
     jsonResponse(['content' => $schoolAnswer]);
 }
 
-$systemContext = buildContext($message);
+$systemContext = buildContext($message, $activeQuestId);
 
 // Nachrichten für die API aufbauen
 $apiMessages = [];

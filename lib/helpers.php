@@ -929,20 +929,51 @@ function resetHintProgress(string $studentId, int $questId): void
  * Liefert den vollständigen Kontext (statische Instruktionen + dynamische Quests).
  * Die Chat-Historie wird pro Anfrage übergeben.
  *
- * @param string $userMessage Optional: aktuelle Schülernachricht. Wird genutzt,
- *                            um Schul-Infos (RAG) nur bei Bedarf einzublenden.
+ * @param string $userMessage   Optional: aktuelle Schülernachricht. Wird genutzt,
+ *                              um Schul-Infos (RAG) nur bei Bedarf einzublenden.
+ * @param int    $activeQuestId Optional: die vom Schüler aktuell gewählte Aufgabe.
+ *                              Wird als Fokus übergeben, damit die KI nicht über
+ *                              andere Quests plaudert.
  */
-function buildContext(string $userMessage = ''): string
+function buildContext(string $userMessage = '', int $activeQuestId = 0): string
 {
     $static = getContextInstructions();
     $quests = buildQuestsContext();
     $dynamic = "AKTUELLE AUFGABEN (verbindlich, können sich ändern – nutze immer diese Liste):\n" . $quests;
 
+    $context = $static . "\n\n" . $dynamic;
+
+    // Aktive Aufgabe als Fokus mitteilen (falls bekannt).
+    if ($activeQuestId > 0) {
+        $context .= "\n\n" . buildActiveQuestFocus($activeQuestId);
+    }
+
     // Hinweis: Schul-Infos (Räume, Kontakt, Sekretariat, ...) werden der KI
     // bewusst NICHT übergeben. Sie werden serverseitig exakt über
     // matchSchoolAnswer() (genutzt in api/chat.php / api/school.php) beantwortet.
 
-    return $static . "\n\n" . $dynamic;
+    return $context;
+}
+
+/**
+ * Baut einen Fokus-Hinweis für die KI: So weiß das Modell, an welcher Aufgabe
+ * der Schüler gerade arbeitet, und redet nicht über andere Quests.
+ */
+function buildActiveQuestFocus(int $questId): string
+{
+    foreach (loadQuests() as $q) {
+        if ((int)($q['id'] ?? 0) !== $questId) {
+            continue;
+        }
+        $title    = $q['title'] ?? '';
+        $question = $q['question'] ?? $title;
+        return "FOKUS-AUFGABE (der Schüler arbeitet gerade an dieser Aufgabe):\n"
+            . "- ID: {$questId}\n"
+            . "- Titel: {$title}\n"
+            . "- Aufgabe: {$question}\n"
+            . "WICHTIG: Antworte ausschließlich zu DIESER Aufgabe. Erwähne keine anderen Quests, keine anderen Aufgaben und keine anderen Lösungen. Wenn der Schüler über eine andere Aufgabe spricht, bleib freundlich bei der aktuellen Aufgabe.";
+    }
+    return '';
 }
 
 /**
