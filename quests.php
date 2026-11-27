@@ -22,9 +22,9 @@
 return [
     [
         'id'          => 1,
-        'title'       => 'Finde den größten Raum im Gebäude',
+        'title'       => 'Finde den größten Unterrichts-Raum im Gebäude',
         'description' => 'Antwort gesucht: Name des Raums',
-        'question'    => 'Aufgabe 1: Finde den größten EDV-Saal im Gebäude.',
+        'question'    => 'Aufgabe 1: Finde den größten Unterrichts-Raum im Gebäude.',
         'answers'     => ['Präsentationsraum'],
         'hints'       => [
             'Frage den Direktor.',

@@ -1085,6 +1085,174 @@ function getImageCounts(): array
 }
 
 /**
+ * Liefert alle Foto-Ordner (ein Ordner pro Schüler-Konto) inklusive Bilder.
+ *
+ * Struktur der Rückgabe (für admin.php / api/admin_images.php):
+ * [
+ *   [
+ *     'folder'      => 'TD-4K7Q',   // Ordnername = User-ID
+ *     'student_id'  => 's_abc123',  // interne Schüler-ID
+ *     'images'      => [
+ *        ['file' => 'img_...jpg', 'url' => 'uploads/TD-4K7Q/img_...jpg',
+ *         'time' => 1790331975, 'size' => 123456],
+ *        ...
+ *     ],
+ *     'latest'      => 1790331975,  // Zeitstempel des neuesten Bildes
+ *   ],
+ *   ...
+ * ]
+ *
+ * Ordner ohne Bilder werden ebenfalls geliefert (damit sie ersichtlich sind).
+ */
+function getImageFolders(): array
+{
+    $config  = loadConfig();
+    $baseDir = rtrim($config['upload_dir'], '/\\');
+    $allowed = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+
+    // Zuordnung Ordnername (User-ID) => student_id aus den Konten.
+    $studentIdByFolder = [];
+    foreach (loadAccounts() as $userId => $acc) {
+        $sid = (string)($acc['student_id'] ?? '');
+        if ($sid !== '') {
+            $studentIdByFolder[(string)$userId] = $sid;
+        }
+    }
+
+    $folders = [];
+    if (!is_dir($baseDir)) {
+        return $folders;
+    }
+
+    foreach (scandir($baseDir) as $entry) {
+        if ($entry === '.' || $entry === '..') {
+            continue;
+        }
+        $dir = $baseDir . '/' . $entry;
+        if (!is_dir($dir)) {
+            continue; // _manifest.json, _accounts.json, ... überspringen
+        }
+
+        $images = [];
+        foreach (scandir($dir) as $file) {
+            if ($file === '.' || $file === '..') {
+                continue;
+            }
+            $full = $dir . '/' . $file;
+            if (!is_file($full)) {
+                continue;
+            }
+            $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
+            if (!in_array($ext, $allowed, true)) {
+                continue;
+            }
+            $images[] = [
+                'file' => $file,
+                'url'  => 'uploads/' . $entry . '/' . $file,
+                'time' => (int)filemtime($full),
+                'size' => (int)filesize($full),
+            ];
+        }
+
+        // Neueste Bilder zuerst.
+        usort($images, fn($a, $b) => $b['time'] <=> $a['time']);
+
+        $folders[] = [
+            'folder'     => $entry,
+            'student_id' => $studentIdByFolder[$entry] ?? null,
+            'images'     => $images,
+            'latest'     => $images ? $images[0]['time'] : 0,
+        ];
+    }
+
+    // Ordner mit den meisten/neuesten Bildern zuerst.
+    usort($folders, function ($a, $b) {
+        if (count($a['images']) !== count($b['images'])) {
+            return count($b['images']) <=> count($a['images']);
+        }
+        return $b['latest'] <=> $a['latest'];
+    });
+
+    return $folders;
+}
+
+/**
+ * Löscht EIN hochgeladenes Bild aus einem Schüler-Ordner und entfernt den
+ * Eintrag aus _manifest.json.
+ *
+ * @param string $folder   Ordnername (User-ID), z. B. "TD-4K7Q"
+ * @param string $filename Dateiname, z. B. "img_20260925_122615_7b944566.jpg"
+ * @return bool true, wenn die Datei gelöscht wurde
+ */
+function deleteStudentImage(string $folder, string $filename): bool
+{
+    // Sicherheitsprüfung: keine Pfad-Tricks (../) und nur erlaubte Zeichen.
+    if ($folder === '' || $filename === '') {
+        return false;
+    }
+    if (strpbrk($folder, "/\\") !== false || strpbrk($filename, "/\\") !== false) {
+        return false;
+    }
+    if ($filename === '.' || $filename === '..' || $folder === '.' || $folder === '..') {
+        return false;
+    }
+
+    $config  = loadConfig();
+    $baseDir = rtrim($config['upload_dir'], '/\\');
+    $path    = $baseDir . '/' . $folder . '/' . $filename;
+
+    // Nur Dateien innerhalb des Upload-Verzeichnisses erlauben.
+    $real = realpath($path);
+    $realBase = realpath($baseDir);
+    if ($real === false || $realBase === false || strpos($real, $realBase) !== 0) {
+        return false;
+    }
+    if (!is_file($real)) {
+        return false;
+    }
+
+    $deleted = @unlink($real);
+    if (!$deleted) {
+        return false;
+    }
+
+    // Manifest aktualisieren: alle Einträge mit diesem Dateinamen entfernen.
+    $manifestPath = imageManifestPath();
+    if (is_file($manifestPath)) {
+        $manifest = json_decode(file_get_contents($manifestPath), true);
+        if (is_array($manifest)) {
+            $changed = false;
+            foreach ($manifest as $sid => $entries) {
+                if (!is_array($entries)) {
+                    continue;
+                }
+                $filtered = array_values(array_filter(
+                    $entries,
+                    fn($e) => ($e['file'] ?? '') !== $filename
+                ));
+                if (count($filtered) !== count($entries)) {
+                    $changed = true;
+                    if ($filtered) {
+                        $manifest[$sid] = $filtered;
+                    } else {
+                        unset($manifest[$sid]);
+                    }
+                }
+            }
+            if ($changed) {
+                file_put_contents(
+                    $manifestPath,
+                    json_encode($manifest, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT),
+                    LOCK_EX
+                );
+            }
+        }
+    }
+
+    return true;
+}
+
+/**
  * Bündelt alle Schüler-Daten für das Dashboard:
  *  - user_id (aus dem Ausdruck-Konto, falls vorhanden)
  *  - student_id

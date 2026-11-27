@@ -1039,7 +1039,24 @@ document.addEventListener('keydown', (e) => {
     questModal.hidden = true;
     accountModal.hidden = true;
     privacyModal.hidden = true;
+    syncBodyScrollLock();
   }
+});
+
+/* ---------- Scroll-Sperre bei offenem Popup ----------
+ * Verhindert, dass auf Smartphones der Chat im Hintergrund mitscrollt,
+ * während ein Popup (Quests, Zugangsdaten, Datenschutz) offen ist.
+ * So bleibt das Scrollen immer im Popup selbst. */
+function syncBodyScrollLock() {
+  const anyOpen = [questModal, accountModal, privacyModal].some((m) => m && !m.hidden);
+  document.body.style.overflow = anyOpen ? 'hidden' : '';
+}
+[questModal, accountModal, privacyModal].forEach((m) => {
+  if (!m) return;
+  new MutationObserver(syncBodyScrollLock).observe(m, {
+    attributes: true,
+    attributeFilter: ['hidden'],
+  });
 });
 
 $('#btnClearHistory').addEventListener('click', () => {
