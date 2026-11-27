@@ -533,23 +533,39 @@ $quests = loadQuests();
 
   function openLightbox(url) {
     const lb = document.getElementById('lightbox');
+    if (!lb) return;
     document.getElementById('lbImg').src = url;
     lb.hidden = false;
   }
 
   function closeLightbox() {
     const lb = document.getElementById('lightbox');
+    if (!lb) return;
     lb.hidden = true;
     document.getElementById('lbImg').src = '';
   }
 
-  document.getElementById('lbClose').addEventListener('click', closeLightbox);
-  document.getElementById('lightbox').addEventListener('click', (e) => {
-    if (e.target.id === 'lightbox') closeLightbox();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeLightbox();
-  });
+  // Event-Handler erst nach dem Laden des DOM registrieren: Die Lightbox
+  // steht im HTML erst UNTER diesem <script>, ist hier also noch nicht vorhanden.
+  function initLightbox() {
+    const lb = document.getElementById('lightbox');
+    const lbClose = document.getElementById('lbClose');
+    if (!lb || !lbClose) return;
+
+    lbClose.addEventListener('click', closeLightbox);
+    lb.addEventListener('click', (e) => {
+      if (e.target.id === 'lightbox') closeLightbox();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeLightbox();
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initLightbox);
+  } else {
+    initLightbox();
+  }
 
   async function loadGallery() {
     try {
