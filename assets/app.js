@@ -604,6 +604,21 @@ async function sendMessage(forceHint = false) {
     // mit der nächsten Aufgabe weitergeht. Wir lassen die KI nicht in freie
     // Antworten abdriften, sonst gerät der Quest-Fortschritt aus dem Takt.
     const lower = normalize(text);
+
+    // Reine Zahlenfolge, die aber KEIN gültiges TAN-Format hat (nicht 4-stellig):
+    // NIEMALS an die KI geben, sonst bestätigt sie die Zahl fälschlich.
+    if (/^\d+$/.test(lower)) {
+      typing.remove();
+      history.push({
+        role: 'assistant',
+        content: `Der TAN-Code ist genau **4 Ziffern** lang. Frag bitte einen Buddy oder eine Lehrperson nach dem Code aus **Zeile ${pendingTan.row}**. 🙏`,
+      });
+      saveJSON(STORAGE_KEY_HISTORY, history);
+      renderAll();
+      sendBtn.disabled = false;
+      return;
+    }
+
     const isSkipWord = ['weiter', 'ok', 'okay', 'danke', 'naechster', 'nächster'].includes(lower);
     if (isSkipWord) {
       typing.remove();
@@ -853,10 +868,14 @@ function isRestartRequest(text) {
   return keywords.some((k) => t === k || t.includes(k));
 }
 
-/* Erkennt, ob eine Eingabe wie ein TAN-Code aussieht (nur Ziffern) */
+/* Erkennt, ob eine Eingabe wie ein TAN-Code aussieht.
+ * Die TAN-Liste (tans.php) enthält ausschließlich 4-stellige Codes. Daher
+ * wird NUR eine reine 4-stellige Ziffernfolge als TAN-Versuch gewertet –
+ * alle anderen Zahlen (z. B. "3", "123") gehen normal an die KI und werden
+ * NICHT fälschlich als TAN bestätigt. */
 function looksLikeTan(text) {
   const t = text.trim();
-  return /^\d{3,8}$/.test(t);
+  return /^\d{4}$/.test(t);
 }
 
 function doRestart() {

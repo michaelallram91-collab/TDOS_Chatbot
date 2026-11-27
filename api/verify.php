@@ -23,7 +23,9 @@ $data = readJsonBody();
 if (isset($data['tan']) && isset($data['questId'])) {
     $tan = normalizeText((string)$data['tan']);
     $questId = (int)$data['questId'];
-    $studentId = (string)($data['student_id'] ?? '');
+    // Wie in api/chat.php: nur erlaubte Zeichen, damit der Rate-Schutz pro
+    // Schüler tatsächlich greift und nichts am Schutz vorbeigeht.
+    $studentId = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($data['student_id'] ?? ''));
 
     // Die Zeile kommt vom Frontend mit (wurde in Schritt 1 zufällig gewählt).
     $row = isset($data['row']) ? (int)$data['row'] : 0;

@@ -81,6 +81,14 @@ foreach ($history as $msg) {
 // Bei Hinweis-Wunsch (getippt): die KI nur den Button nennen lassen.
 if ($wantsHint) {
     $apiMessages[] = ['role' => 'user', 'content' => 'Der Schüler möchte einen Hinweis. Verweise ihn freundlich auf den „💡 Hinweis"-Button unten im Chat und nenne selbst keinen Hinweis und keine Lösung.'];
+} elseif (preg_match('/^\D{0,3}\d[\d\s.,-]*\D{0,3}$/u', $message)) {
+    // Reine Zahlen-Eingabe (z. B. "123", "4826"): könnte ein TAN-Versuch sein.
+    // Die KI darf NIEMALS einen TAN bestätigen – daher deterministisch antworten,
+    // ohne das Modell zu befragen.
+    jsonResponse([
+        'content'  => 'Ich kann TAN-Codes nicht prüfen. Den TAN-Code für die Aufgabe bestätigt ausschließlich das System – frag bitte einen Buddy oder eine Lehrperson.',
+        'quest_id' => $focusQuestId > 0 ? $focusQuestId : null,
+    ]);
 } else {
     $apiMessages[] = ['role' => 'user', 'content' => $message];
 }
