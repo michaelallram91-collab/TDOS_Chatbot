@@ -63,7 +63,7 @@ $systemContext = buildContext($message, $focusQuestId);
 // Wenn der Schüler explizit zu einer anderen Aufgabe gewechselt ist, der KI
 // eine kurze Bestätigungs-Anweisung mitgeben.
 if ($detectedQuestId !== null && $detectedQuestId !== $activeQuestId) {
-    $systemContext .= "\n\nHINWEIS ZUM AUFGABENWECHSEL: Der Schüler möchte jetzt mit Aufgabe {$detectedQuestId} weitermachen. Bestätige den Wechsel kurz und freundlich und führe in diese Aufgabe ein.";
+    $systemContext .= "\n\nHINWEIS ZUM AUFGABENWECHSEL: Der Schüler möchte jetzt mit Aufgabe {$detectedQuestId} weitermachen. Bestätige den Wechsel kurz und freundlich und führe in diese Aufgabe ein. Erwähne dabei NICHT den Hinweis-Button.";
 }
 
 // Nachrichten für die API aufbauen

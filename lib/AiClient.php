@@ -57,6 +57,13 @@ class AiClient
             'stream'      => false,
         ];
 
+        // Thinking/Reasoning deaktivieren. Bei OpenAI-kompatiblen Servern
+        // (vLLM, SGLang, llama-server mit Jinja, Ollama) greift dies über
+        // chat_template_kwargs; zusätzlich werden Ollama-/Qwen-Flags gesetzt.
+        $body['chat_template_kwargs'] = [
+            'enable_thinking' => false,
+            'thinking'        => false,
+        ];
         $body['think'] = false;
         $body['enable_thinking'] = false;
 
@@ -78,6 +85,14 @@ class AiClient
         ];
 
         $body = $this->withVisionContent($body, $images);
+
+        // Thinking auch bei der Bild-KI deaktivieren (siehe chatOllamaText()).
+        $body['chat_template_kwargs'] = [
+            'enable_thinking' => false,
+            'thinking'        => false,
+        ];
+        $body['think'] = false;
+        $body['enable_thinking'] = false;
 
         $headers = $this->ollamaHeaders($cfg);
         return $this->post($url, $body, $headers);

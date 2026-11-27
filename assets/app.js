@@ -311,7 +311,7 @@ function ensureWelcome() {
   if (history.length === 0) {
     history.push({
       role: 'assistant',
-      content: 'Herzlich Willkommen an der BHAK/BHAS Schwaz – deine Reise beginnt jetzt. Löse alle Aufgaben, um das Rätsel zu lösen. Wie ist dein Name? 😊',
+      content: 'Herzlich Willkommen an der BHAK/BHAS Schwaz – deine Reise beginnt jetzt. Löse alle Aufgaben, um das Rätsel zu lösen. Wie ist dein Name? 😊\n\nTipp: Alle Aufgaben und der Wechsel zwischen den Quests findest du oben über den Button „🏆 Quests".',
     });
     saveJSON(STORAGE_KEY_HISTORY, history);
   }
