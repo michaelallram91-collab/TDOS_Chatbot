@@ -22,14 +22,14 @@
 return [
     [
         'id'          => 1,
-        'title'       => 'Finde den größten EDV-Saal',
+        'title'       => 'Finde den größten Raum im Gebäude',
         'description' => 'Antwort gesucht: Name des Raums',
         'question'    => 'Aufgabe 1: Finde den größten EDV-Saal im Gebäude.',
-        'answers'     => ['DVS7'],
+        'answers'     => ['Präsentationsraum'],
         'hints'       => [
             'Frage den Direktor.',
             'Frage einen Buddy.',
-            'Gehe in den 2. Stock und frage jemanden.',
+            'Gehe in den 1. Stock und frage jemanden.',
         ],
         'imageBased'  => false,
     ],
@@ -69,9 +69,9 @@ return [
     ],
     [
         'id'          => 4,
-        'title'       => 'Suche den Ort',
+        'title'       => 'Welcher Unterrricht ist hier zu sehen?',
         'description' => 'Löse das Bild-Rätsel',
-        'question'    => 'Aufgabe 4: Suche den gezeigten Ort.',
+        'question'    => 'Aufgabe 4: Welcher Unterricht ist hier zu sehen.',
         // WICHTIG: Hier muss eine DIREKTE Bild-URL stehen, die direkt die
         // Bilddatei liefert (endet z. B. auf .jpg/.png) und KEINE Webseite ist.
         //
@@ -82,7 +82,7 @@ return [
         // Alternativ: Lege dein Rätsel-Bild z. B. als assets/raetsel-ort.jpg
         // im Projekt ab und trage den relativen Pfad ein.
         'imageUrl'    => 'https://i.ibb.co/dJ2Zv90p/photo-2026-10-20-17-20-39.jpg',
-        'answers'     => ['AULA'],
+        'answers'     => ['IKT'],
         'hints'       => [
             'Frage einen Buddy.',
         ],
@@ -90,10 +90,10 @@ return [
     ],
     [
         'id'          => 5,
-        'title'       => 'Ort, wo Bilder gedruckt werden',
+        'title'       => 'Finde das Schachbrett',
         'description' => 'Antwort gesucht: Name des Raums',
-        'question'    => 'Aufgabe 5: Finde den Ort, wo Bilder direkt ausgedruckt werden.',
-        'answers'     => ['Sprechzimmer'],
+        'question'    => 'Aufgabe 5: Finde das Schachbrett. Dort ist das Codewort hinterlegt',
+        'answers'     => ['Schachmatt'],
         'hints'       => [
             'Im Erdgeschoss.',
         ],
